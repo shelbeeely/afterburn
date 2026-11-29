@@ -25,22 +25,43 @@ export function fluidPlan(flight){
  const wind=[(flight.wind??0)*Math.cos(flight.heading??0),0,(flight.wind??0)*Math.sin(flight.heading??0)];
  const at=(x,y,z)=>[x,y,z];
  const burst=(t,y,scale=1)=>t>=rupture&&t<rupture+BURST?[{position:at(origin[0],y,origin[2]),radius:core*scale,fuel:3/BURST,oxidizer:3/BURST,heat:4/BURST,smoke:.2/BURST,outward}]:[];
- const groundFire=(t,start)=>t>=start&&t<start+duration?[{position:at(origin[0],6,origin[2]),radius:Math.max(8,D*(.1+.06*Math.min(1,(t-start)/3))),fuel:1.3,oxidizer:.8,heat:1.2,smoke:.25,velocity:[0,4,0]}]:[];
+ const groundFire=(t,start)=>t>=start&&t<start+duration?[{position:at(origin[0],6,origin[2]),radius:Math.max(8,D*(.1+.1*Math.min(1,(t-start)/2))),fuel:2.4,oxidizer:2,heat:1.8,smoke:.25,velocity:[0,4,0]}]:[];
+ // Cold oxygen boil-off vents from the side of a loaded vehicle before the failure (as in the
+ // reference footage); the dense vapour sinks and drifts downwind.
+ const height=f.structure?.height??60,vehicleTop=Math.max(release,(f.structure?(f.originOffset??0)+12:60));
+ const vent=t=>f.operation==='propellant-loading'&&t<rupture+.2?[{position:at(origin[0]-3,Math.max(8,vehicleTop*.42),origin[2]),radius:4,smoke:.9,heat:-.7,velocity:[-6,0,0]}]:[];
+ if(f.inventory?.byFuel?.hypergolic)params.hypergolic=1;
  let sourcesAt;
- if(f.combustive===false){
+ if(f.mode==='bulkhead-blowoff'){
+  // Inert: the opened top vents a fast upward jet of flashing nitrogen, then a slumping cold cloud.
+  sourcesAt=t=>t<rupture?[]:[...(t<rupture+BURST*2?[{position:at(origin[0],release,origin[2]),radius:Math.max(8,D*.12),smoke:3/BURST,heat:-1.4/BURST,velocity:[0,45,0],outward:12}]:[]),
+   ...(t<rupture+8?[{position:at(origin[0],Math.max(6,release*.5),origin[2]),radius:Math.max(10,D*.14),smoke:1,heat:-.6,outward:5}]:[])];
+  params.buoyancy=7;params.smokeLoss=.12;params.warming=.25;
+ }else if(f.mode==='thrust-puck'){
+  // Inert: the failed aft structure blasts vapour down and out along the ground.
+  sourcesAt=t=>t<rupture?[]:[...(t<rupture+BURST*3?[{position:at(origin[0],3,origin[2]),radius:Math.max(12,D*.2),smoke:3.5/BURST,heat:-1.5/BURST,velocity:[0,-20,0],outward:Math.max(22,outward)}]:[]),
+   ...(t<rupture+10?[{position:at(origin[0],4,origin[2]),radius:Math.max(10,D*.16),smoke:1.1,heat:-.6,outward:6}]:[])];
+  params.buoyancy=7;params.smokeLoss=.12;params.warming=.25;
+ }else if(f.mode==='base-vapor'){
+  // Vapour pools unlit under the vehicle, then deflagrates; the tanks stay intact (no burst).
+ // Leaked vapour has spread and mixed with air, carried as available oxidizer (premixed cloud).
+  params.flameSpeed=45;
+  sourcesAt=t=>[...(t<rupture?[{position:at(origin[0],3,origin[2]),radius:Math.max(10,D*.12),fuel:1.4,oxidizer:1.4,heat:-.15,outward:3}]:[]),
+   ...(t>=rupture&&t<rupture+.25?[{position:at(origin[0],2,origin[2]),radius:Math.max(6,D*.06),heat:5}]:[])];
+ }else if(f.combustive===false){
   // Inert proof-test failure: cold, dense vapour that slumps and spreads; it can never burn.
   // Released cryogen flashes to vapour: a large, fast-spreading cold cloud, then boil-off from the wreck.
   sourcesAt=t=>t<rupture?[]:[...(t<rupture+BURST*2?[{position:at(origin[0],Math.max(8,release*.6),origin[2]),radius:Math.max(10,D*.2),smoke:3/BURST,heat:-1.6/BURST,outward:Math.max(18,outward)}]:[]),
    ...(t<rupture+10?[{position:at(origin[0],4,origin[2]),radius:Math.max(10,D*.16),smoke:1.2,heat:-.6,outward:6}]:[])];
   params.buoyancy=7;params.smokeLoss=.12;params.warming=.25;
  }else if(f.mode==='pressurization'){
-  sourcesAt=t=>{const p=rupturePresentation({failure:{...f,age:t,ruptureTime:rupture}});const out=[...burst(t,release)];
+  sourcesAt=t=>{if(t<rupture)return vent(t);const p=rupturePresentation({failure:{...f,age:t,ruptureTime:rupture}});const out=[...burst(t,release)];
    if(t>=rupture&&!p.groundActive)out.push({position:at(origin[0],p.spillBottom,origin[2]),radius:Math.max(5,D*.07),fuel:2,oxidizer:1.5,heat:1,velocity:[0,-15,0]});
    return out.concat(groundFire(t,rupture+p.impactDelay));};
  }else if(f.mode==='propellant-leak'){
   params.flameSpeed=40; // turbulent deflagration through leaked vapour around pad structure (illustrative)
   // Leaked propellant accumulates unlit near the base, then an ignition kernel lights it.
-  sourcesAt=t=>[...(t<rupture?[{position:at(origin[0],8,origin[2]),radius:Math.max(8,D*.14),fuel:1.2,outward:4}]:[]),
+  sourcesAt=t=>[...vent(t),...(t<rupture?[{position:at(origin[0],8,origin[2]),radius:Math.max(8,D*.14),fuel:1.2,oxidizer:1.2,outward:4}]:[]),
    ...(t>=rupture&&t<rupture+.3?[{position:at(origin[0],6,origin[2]),radius:core,heat:5}]:[]),
    // The leak fire then ruptures the weakened tanks, releasing the inventory as a fireball.
    ...burst(t-.25,Math.max(12,release*.4)),...groundFire(t,rupture)];

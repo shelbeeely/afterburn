@@ -21,6 +21,6 @@ test('upper-stage rupture releases premixed propellant, a falling spill and a gr
 // Leaks accumulate unlit vapour first; ignition and the tank rupture come at the rupture time.
 test('a leak accumulates unlit vapour before ignition',()=>{
  const s=loading(FLEET[0],.7);assert(triggerFailure(s,()=>.5,{profile:'propellant-leak'}));const plan=fluidPlan(s),r=s.failure.ruptureTime??s.failure.delay;
- assert(total(plan,r*.5,'fuel')>0&&total(plan,r*.5,'heat')===0);assert(total(plan,r+.1,'heat')>0);assert(plan.params.flameSpeed>FLUID_DEFAULTS.flameSpeed);
+ assert(total(plan,r*.5,'fuel')>0&&total(plan,r*.5,'heat')<=0,'no ignition source before the rupture (cold vents only)');assert(total(plan,r+.1,'heat')>0);assert(plan.params.flameSpeed>FLUID_DEFAULTS.flameSpeed);
 });
 test('solver grid follows the adaptive volume quality',()=>{assert.equal(fluidGridSize(.32),48);assert.equal(fluidGridSize(.5),64);assert.equal(fluidGridSize(.65),80);});

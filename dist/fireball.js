@@ -20,7 +20,9 @@ export const FUEL_LOOK={
  kerosene:{soot:1,albedo:1,flame:1},
  methane:{soot:.35,albedo:1.6,flame:1},
  hydrogen:{soot:.1,albedo:3.4,flame:.6},
- solid:{soot:.25,albedo:2.8,flame:.8}
+ solid:{soot:.25,albedo:2.8,flame:.8},
+ // NTO/MMH: little soot; unburned oxidizer leaves an orange-brown nitrogen dioxide cloud.
+ hypergolic:{soot:.15,albedo:1.8,flame:.9,tint:[1,.55,.3]}
 };
 
 export function fireballSize(liquidMass){
@@ -40,15 +42,18 @@ export function fireballState(size,age){
 }
 
 // Propellant on board at the failure, by fuel family, from the flight state.
-export function propellantInventory(s){
+// override: {fuel, mass} replaces the inventory with one system's propellant (e.g. a capsule's hypergolics).
+export function propellantInventory(s,override=null){
  const fuel=e=>e?.fuel??'kerosene',byFuel={};
  const add=(f,m)=>{if(m>0)byFuel[f]=(byFuel[f]??0)+m;};
- if(s.phase==='loading'){const capacity=s.stages.reduce((n,p)=>n+p.propellant,0)||1;s.stages.forEach(p=>add(fuel(p.engine),(s.loaded??0)*p.propellant/capacity));}
+ if(override)add(override.fuel,override.mass);
+ else if(s.phase==='loading'){const capacity=s.stages.reduce((n,p)=>n+p.propellant,0)||1;s.stages.forEach(p=>add(fuel(p.engine),(s.loaded??0)*p.propellant/capacity));}
  else{for(let i=s.stage;i<s.stages.length;i++)add(fuel(s.stages[i].engine),s.stagePropellant?.[i]??0);
   (s.sides??[]).forEach((p,i)=>{if(!s.dropped?.some(d=>d.id==='side'+i))add(fuel(p.engine),s.sidePropellant?.[i]??0);});}
  const liquid=Object.entries(byFuel).reduce((n,[f,m])=>n+(f==='solid'?0:m),0),total=Object.values(byFuel).reduce((n,m)=>n+m,0);
- const look={soot:0,albedo:0,flame:0};
- for(const [f,m] of Object.entries(byFuel)){const l=FUEL_LOOK[f]??FUEL_LOOK.kerosene;for(const k in look)look[k]+=l[k]*m/Math.max(1,total);}
- if(!total)Object.assign(look,FUEL_LOOK.kerosene);
+ const look={soot:0,albedo:0,flame:0},tint=[0,0,0];
+ for(const [f,m] of Object.entries(byFuel)){const l=FUEL_LOOK[f]??FUEL_LOOK.kerosene,w=m/Math.max(1,total);for(const k in look)look[k]+=l[k]*w;(l.tint??[1,1,1]).forEach((v,i)=>tint[i]+=v*w);}
+ if(!total){Object.assign(look,FUEL_LOOK.kerosene);tint.fill(1);}
+ look.tint=tint;
  return {byFuel,liquid,total,look};
 }

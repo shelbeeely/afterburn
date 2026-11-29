@@ -1,5 +1,6 @@
 // Bounded ray march through twelve fluid-simulated smoke / flame / heat snapshots.
-struct Frame{inverseProjection:mat4x4f,cameraWorld:mat4x4f,eyeAge:vec4f,originRadius:vec4f,info:vec4f,sunDir:vec4f,sunColor:vec4f,look:vec4f,domain:vec4f};
+struct Frame{inverseProjection:mat4x4f,cameraWorld:mat4x4f,eyeAge:vec4f,originRadius:vec4f,info:vec4f,sunDir:vec4f,sunColor:vec4f,look:vec4f,domain:vec4f,tint:vec4f};
+// tint: smoke colour from the fuel mix (orange-brown NO2 for hypergolic propellants; white otherwise).
 // look: x soot weight, y smoke albedo scale, z flame radiance scale (fuel mix; see fireball.js),
 //       w = 1 when `density` is the live fluid solver field rather than the offline bank.
 // domain: live solver world origin (xyz) and cube extent (w), metres.
@@ -153,7 +154,7 @@ fn fireColor(flame:f32,temperature:f32)->vec3f{
    let sunNear=at(p+u.sunDir.xyz*6.);let sunFar=at(p+u.sunDir.xyz*18.);
    let shadow=exp(-sunNear.r*8.-sunFar.r*12.);
    let warm=d.g*pow(d.b,3.);
-   var shade=(vec3f(.018,.019,.022)+u.sunColor.rgb*(.012+.24*shadow))*u.look.y*clamp(.85+(d.r-sunNear.r)*3.,.25,1.35)+vec3f(.6,.08,.004)*warm;
+   var shade=(vec3f(.018,.019,.022)+u.sunColor.rgb*(.012+.24*shadow))*u.look.y*u.tint.rgb*clamp(.85+(d.r-sunNear.r)*3.,.25,1.35)+vec3f(.6,.08,.004)*warm;
    if(u.eyeAge.w<0.){shade=vec3f(.32,.38,.45)+u.sunColor.rgb*(.1+.3*shadow);}
    smoke+=trans*alpha*shade;
    let core=smoothstep(.35,.78,d.g)*smoothstep(.55,.9,d.b);

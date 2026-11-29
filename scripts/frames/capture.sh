@@ -17,6 +17,9 @@ run fluid npm run validate:fluid
 for p in pressurization propellant-leak cryo-collapse; do
   run "failure-$p" AFTERBURN_FAILURE_PROFILE=$p AFTERBURN_FRAME_OUTPUT="$out/failure-$p" npm run validate:failure
 done
+for id in amos-6 dragon-helium-line mk1-bulkhead sn1-thrust-puck sn3-underpressure sn4-umbilical-leak booster7-base-vapor ship36-nose-copv; do
+  run "scenario-$id" AFTERBURN_FAILURE_SCENARIO=$id AFTERBURN_FRAME_OUTPUT="$out/scenario-$id" npm run validate:failure
+done
 python3 scripts/frames/topng.py "$out" >/dev/null
 echo "Frames in $out (PNG next to each .rgba). Compare with: python3 scripts/frames/sheet.py out.png a.png b.png ..."
 exit $status
