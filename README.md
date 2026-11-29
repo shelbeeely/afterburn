@@ -291,3 +291,14 @@ Camera auto-exposure darkening during the fireball is visible in that footage an
 - Visibility floors scale with the modeled fireball area, and the ground-fire frame is timed from the spill's impact.
 
 These checks establish behaviour on software Vulkan. They do not establish photographic equivalence or Pixel 10 performance.
+
+### Live launch steam and camera exposure
+Launch-pad steam now comes from a second live solver instance (`dist/launch-steam.js`) on a 64 × 24 × 64 box grid with 6.25 m cubic cells. It exactly covers the steam renderer's 400 × 150 × 400 m domain, so it renders through the existing steam path: multiple-scattering lighting and a self-shadow light cache, refreshed every third frame.
+- **Sources:** warm, buoyant vapour from a flame-trench exit, deluge steam on both sides of the mount, and plume impingement below the vehicle. Each scales with engine mass flow and throttle and fades with height (rates are illustrative).
+- **Replay:** a per-launch strength history lets solver sub-steps and a fresh replay use the strength at each moment.
+- **Fallback:** the Mantaflow steam bank remains when the solver is unavailable (`AFTERBURN_BAKED_STEAM=1` forces it in `validate:cinema`).
+- **Failures:** a failed launch stops feeding the steam, which then fades.
+
+`gpu/exposure.wgsl` adds a camera auto-exposure response. It meters the HDR fire and exhaust layer on the GPU, stops down within a fraction of a second when a fireball fills the frame, and recovers over about a second, as in the reference footage. The failure raster test asserts the stop-down, and that inert nitrogen vapour does not trigger it.
+
+Neither solver's cost has been measured on a Pixel 10. During the first ~90 s of a launch the steam solver adds one sub-step per frame of advection, vorticity, divergence and 20 Jacobi iterations on 98k cells.

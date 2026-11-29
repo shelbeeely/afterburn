@@ -11,7 +11,8 @@ struct Source{pos:vec4f,rates:vec4f,vel:vec4f};
 // pos: xyz world m, w radius m. rates: fuel/s, smoke/s, heat/s (negative = cold), outward m/s.
 // vel: xyz directed velocity m/s, w oxidizer/s. A source is active when its radius > 0.
 struct P{
- grid:vec4f,    // N, cell m, dt s, time s
+ grid:vec4f,    // nx, ny, nz cells, cell size m (cubic cells; the domain may be a box)
+ clock:vec4f,   // dt s, time s
  origin:vec4f,  // world origin of cell (0,0,0) corner; w: floor (1 = solid ground at y=0 face)
  wind:vec4f,    // xyz ambient wind m/s, w relaxation toward wind 1/s
  buoy:vec4f,    // x heat buoyancy m/s^2 per heat unit, y smoke weight, z flame gain (per fuel/s), w vorticity epsilon
@@ -31,12 +32,13 @@ struct P{
 @group(0) @binding(8) var divIn:texture_3d<f32>;
 @group(0) @binding(9) var pOut:texture_storage_3d<r32float,write>;
 
-fn n()->i32{return i32(u.grid.x);}
-fn inside(c:vec3i)->bool{return all(c>=vec3i(0))&&all(c<vec3i(n()));}
+fn dims()->vec3i{return vec3i(u.grid.xyz);}
+fn inside(c:vec3i)->bool{return all(c>=vec3i(0))&&all(c<dims());}
+fn edge(c:vec3i)->vec3i{return clamp(c,vec3i(0),dims()-vec3i(1));}
 fn vel(c:vec3i)->vec3f{
  // Open sides and top extrapolate; a solid floor reflects vertical motion.
- var q=c;if(u.origin.w>.5&&q.y<0){return textureLoad(velIn,clamp(vec3i(q.x,0,q.z),vec3i(0),vec3i(n()-1)),0).xyz*vec3f(1.,-1.,1.);}
- return textureLoad(velIn,clamp(q,vec3i(0),vec3i(n()-1)),0).xyz;
+ var q=c;if(u.origin.w>.5&&q.y<0){return textureLoad(velIn,edge(vec3i(q.x,0,q.z)),0).xyz*vec3f(1.,-1.,1.);}
+ return textureLoad(velIn,edge(q),0).xyz;
 }
 fn oxidizer(c:vec3i)->f32{return textureLoad(velIn,c,0).w;}
 
@@ -47,7 +49,7 @@ fn oxidizer(c:vec3i)->f32{return textureLoad(velIn,c,0).w;}
 
 @compute @workgroup_size(4,4,4) fn advect(@builtin(global_invocation_id) id:vec3u){
  let c=vec3i(id);if(!inside(c)){return;}
- let N=u.grid.x;let cell=u.grid.y;let dt=u.grid.z;
+ let N=vec3f(dims());let cell=u.grid.w;let dt=u.clock.x;
  let centre=vec3f(c)+.5;let p=u.origin.xyz+centre*cell;
  var v=textureLoad(velIn,c,0).xyz;
  // Back-trace in grid units and sample the previous state (trilinear, clamped at the walls).
@@ -60,7 +62,7 @@ fn oxidizer(c:vec3i)->f32{return textureLoad(velIn,c,0).w;}
  if(fuel>.02&&u.mix.z>0.){
   let k=min(1./6.,u.mix.z*cell*dt/(cell*cell));
   var lap=-6.*textureLoad(scalIn,c,0).b;
-  for(var a=0;a<3;a++){var o=vec3i(0);o[a]=1;lap+=textureLoad(scalIn,clamp(c+o,vec3i(0),vec3i(n()-1)),0).b+textureLoad(scalIn,clamp(c-o,vec3i(0),vec3i(n()-1)),0).b;}
+  for(var a=0;a<3;a++){var o=vec3i(0);o[a]=1;lap+=textureLoad(scalIn,edge(c+o),0).b+textureLoad(scalIn,edge(c-o),0).b;}
   heat=max(heat,heat+k*lap);
  }
  // Sources: released propellant, vapour or a pressure-vessel burst impulse.
@@ -95,7 +97,7 @@ fn oxidizer(c:vec3i)->f32{return textureLoad(velIn,c,0).w;}
 }
 
 fn curl(c:vec3i)->vec3f{
- let h=2.*u.grid.y;
+ let h=2.*u.grid.w;
  let dx=(vel(c+vec3i(1,0,0))-vel(c-vec3i(1,0,0)))/h;
  let dy=(vel(c+vec3i(0,1,0))-vel(c-vec3i(0,1,0)))/h;
  let dz=(vel(c+vec3i(0,0,1))-vel(c-vec3i(0,0,1)))/h;
@@ -107,13 +109,13 @@ fn curl(c:vec3i)->vec3f{
  let w=curl(c);
  let g=vec3f(length(curl(c+vec3i(1,0,0)))-length(curl(c-vec3i(1,0,0))),length(curl(c+vec3i(0,1,0)))-length(curl(c-vec3i(0,1,0))),length(curl(c+vec3i(0,0,1)))-length(curl(c-vec3i(0,0,1))));
  var v=vel(c);
- if(dot(g,g)>1e-12){v+=u.buoy.w*u.grid.y*cross(normalize(g),w)*u.grid.z;}
+ if(dot(g,g)>1e-12){v+=u.buoy.w*u.grid.w*cross(normalize(g),w)*u.clock.x;}
  textureStore(velOut,c,vec4f(v,oxidizer(c)));
 }
 
 @compute @workgroup_size(4,4,4) fn divergence(@builtin(global_invocation_id) id:vec3u){
  let c=vec3i(id);if(!inside(c)){return;}
- let h=2.*u.grid.y;
+ let h=2.*u.grid.w;
  let d=(vel(c+vec3i(1,0,0)).x-vel(c-vec3i(1,0,0)).x+vel(c+vec3i(0,1,0)).y-vel(c-vec3i(0,1,0)).y+vel(c+vec3i(0,0,1)).z-vel(c-vec3i(0,0,1)).z)/h;
  textureStore(divOut,c,vec4f(d,0.,0.,0.));
 }
@@ -126,14 +128,14 @@ fn pressure(c:vec3i,centre:f32)->f32{
 }
 @compute @workgroup_size(4,4,4) fn jacobi(@builtin(global_invocation_id) id:vec3u){
  let c=vec3i(id);if(!inside(c)){return;}
- let centre=textureLoad(pIn,c,0).r;let h=u.grid.y;
+ let centre=textureLoad(pIn,c,0).r;let h=u.grid.w;
  let sum=pressure(c+vec3i(1,0,0),centre)+pressure(c-vec3i(1,0,0),centre)+pressure(c+vec3i(0,1,0),centre)+pressure(c-vec3i(0,1,0),centre)+pressure(c+vec3i(0,0,1),centre)+pressure(c-vec3i(0,0,1),centre);
  textureStore(pOut,c,vec4f((sum-textureLoad(divIn,c,0).r*h*h)/6.,0.,0.,0.));
 }
 
 @compute @workgroup_size(4,4,4) fn project(@builtin(global_invocation_id) id:vec3u){
  let c=vec3i(id);if(!inside(c)){return;}
- let centre=textureLoad(pIn,c,0).r;let h=2.*u.grid.y;
+ let centre=textureLoad(pIn,c,0).r;let h=2.*u.grid.w;
  let grad=vec3f(pressure(c+vec3i(1,0,0),centre)-pressure(c-vec3i(1,0,0),centre),pressure(c+vec3i(0,1,0),centre)-pressure(c-vec3i(0,1,0),centre),pressure(c+vec3i(0,0,1),centre)-pressure(c-vec3i(0,0,1),centre))/h;
  var v=textureLoad(velIn,c,0).xyz-grad;
  if(u.origin.w>.5&&c.y==0){v.y=max(v.y,0.);}

@@ -31,4 +31,6 @@ AGENTS.md (imported above) holds the product goal, working rules and validation 
 - Failure fire/smoke is the live solver (`dist/gpu/fluid.wgsl`, `dist/fluid-sim.js`); sources come from `dist/failure-fluid.js`. Raster tests must pass `fluid:` in their shader set or the pipeline silently falls back to the offline bank. Uniform writes all land before a command buffer runs, so each solver sub-step uses its own uniform buffer.
 - Event scenarios live in `dist/failure-scenarios.js` (eligibility by load state). Inert proof-test modes (`cryo-collapse`, `bulkhead-blowoff`, `thrust-puck`) must never get fuel or ignition sources. Booster 7 base vapour must not break the load path.
 - Minified lines: never add a `//` comment inside a line of runtime code; use `/* */`.
+- Launch steam is a second solver (`dist/launch-steam.js`, box grid matching `smokeUV`). Its sources must come from `SteamHistory` by time, never only from the current flight state, or a fresh replay loses the ignition steam. The light cache is keyed by source object: reuse the persistent proxy.
+- Auto-exposure (`gpu/exposure.wgsl`) state lives in a GPU buffer; raster tests that need it must render a short frame sequence.
 - Performance claims need physical Pixel 10 data: `?diagnostics=1&seed=N&vehicle=<id>&weather=<i>`, then save the report after the flight.

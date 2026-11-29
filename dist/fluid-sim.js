@@ -1,7 +1,7 @@
 // Drives gpu/fluid.wgsl: a live Eulerian gas solver for failure fireballs, leaks and cold vapour.
 // The output scalar texture uses the offline bank's channel layout (smoke, flame, heat, fuel), so the
 // failure renderer samples either source. See fluid.wgsl for the model and its limits.
-const SOURCE_COUNT=4,UNIFORM_BYTES=112+SOURCE_COUNT*48;
+const SOURCE_COUNT=4,UNIFORM_BYTES=128+SOURCE_COUNT*48;
 export const FLUID_DEFAULTS=Object.freeze({
  buoyancy:9,smokeWeight:.15,flameGain:2.5,vorticity:2.2,ignition:.25,burnRate:1.6,heatPerFuel:2.2,sootPerFuel:.9,
  smokeLoss:.025,cooling:.22,flameDecay:4,warming:.35,windRelax:.08,jacobi:22,hypergolic:0,oxidizerAir:1.2,flameSpeed:15
@@ -35,35 +35,38 @@ export class FluidSim{
   this.params={...FLUID_DEFAULTS};this.sources=[];this.active=false;this.time=0;
   this.resize(size);
  }
+ // size: N for an N^3 grid, or [nx, ny, nz] for a box of cubic cells.
  resize(size){
-  if(size===this.size)return;this.size=size;for(const t of this.textures??[])t.destroy();
-  const d=this.device,make=(format,label)=>d.createTexture({label,size:[size,size,size],dimension:'3d',format,usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
+  const dims=Array.isArray(size)?size.slice():[size,size,size];
+  if(this.dims&&dims.join()===this.dims.join())return;this.dims=dims;this.size=dims[0];for(const t of this.textures??[])t.destroy();
+  const d=this.device,make=(format,label)=>d.createTexture({label,size:dims,dimension:'3d',format,usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
   this.vel=[make('rgba16float','fluid-vel-a'),make('rgba16float','fluid-vel-b')];
   this.scal=[make('rgba16float','fluid-scal-a'),make('rgba16float','fluid-scal-b')];
   this.pressure=[make('r32float','fluid-p-a'),make('r32float','fluid-p-b')];this.div=make('r32float','fluid-div');
   this.textures=[...this.vel,...this.scal,...this.pressure,this.div];this.cleared=false;
  }
- get bytes(){return this.size**3*(8*4+4*3);}
+ get bytes(){return this.dims[0]*this.dims[1]*this.dims[2]*(8*4+4*3);}
  // Domain: world-space cube [origin, origin+extent]; floor=true when its bottom face is the ground.
- configure({origin,extent,floor=true,params={},sources=[]}){
-  this.origin=origin.slice();this.extent=extent;this.floor=floor;this.params={...FLUID_DEFAULTS,...params};this.sources=sources.slice(0,SOURCE_COUNT);
+ // extent: cube edge (m); or size: [sx, sy, sz] metres matching the grid's aspect.
+ configure({origin,extent,size,floor=true,params={},sources=[]}){
+  this.origin=origin.slice();this.extent=extent??size[0];this.boxSize=size??[extent,extent,extent];this.floor=floor;this.params={...FLUID_DEFAULTS,...params};this.sources=sources.slice(0,SOURCE_COUNT);
   this.active=true;this.cleared=false;this.time=0;
  }
  setSources(sources){this.sources=sources.slice(0,SOURCE_COUNT);}
  stop(){this.active=false;}
 uniformSlot(i){while(this.uniforms.length<=i)this.uniforms.push(this.device.createBuffer({size:UNIFORM_BYTES,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}));return this.uniforms[i];}
  write(dt,wind=[0,0,0],slot=0){
-  const f=this.data,p=this.params,N=this.size;f.fill(0);
-  f.set([N,this.extent/N,dt,this.time],0);f.set([...this.origin,this.floor?1:0],4);f.set([...wind,p.windRelax],8);
-  f.set([p.buoyancy,p.smokeWeight,p.flameGain,p.vorticity],12);f.set([p.ignition,p.burnRate,p.heatPerFuel,p.sootPerFuel],16);
-  f.set([p.smokeLoss,p.cooling,p.flameDecay,p.warming],20);f.set([p.hypergolic?1:0,p.oxidizerAir,p.flameSpeed,0],24);
-  this.sources.forEach((s,i)=>{const o=28+i*12;f.set([...s.position,Math.max(1e-3,s.radius)],o);f.set([s.fuel??0,s.smoke??0,s.heat??0,s.outward??0],o+4);f.set([...(s.velocity??[0,0,0]),s.oxidizer??0],o+8);});
+  const f=this.data,p=this.params,[nx,ny,nz]=this.dims;f.fill(0);
+  f.set([nx,ny,nz,this.boxSize[0]/nx],0);f.set([dt,this.time,0,0],4);f.set([...this.origin,this.floor?1:0],8);f.set([...wind,p.windRelax],12);
+  f.set([p.buoyancy,p.smokeWeight,p.flameGain,p.vorticity],16);f.set([p.ignition,p.burnRate,p.heatPerFuel,p.sootPerFuel],20);
+  f.set([p.smokeLoss,p.cooling,p.flameDecay,p.warming],24);f.set([p.hypergolic?1:0,p.oxidizerAir,p.flameSpeed,0],28);
+  this.sources.forEach((s,i)=>{const o=32+i*12;f.set([...s.position,Math.max(1e-3,s.radius)],o);f.set([s.fuel??0,s.smoke??0,s.heat??0,s.outward??0],o+4);f.set([...(s.velocity??[0,0,0]),s.oxidizer??0],o+8);});
   this.device.queue.writeBuffer(this.uniformSlot(slot),0,f);
  }
  group(name,entries){return this.device.createBindGroup({layout:this.layouts[name],entries:entries.map(([binding,resource])=>({binding,resource:resource.createView?resource.createView():resource}))});}
  dispatch(encoder,name,entries,profiler){
   const pass=encoder.beginComputePass(profiler?.pass?.('fluid-'+name)??{});pass.setPipeline(this.pipelines[name]);pass.setBindGroup(0,this.group(name,entries));
-  const g=Math.ceil(this.size/4);pass.dispatchWorkgroups(g,g,g);pass.end();
+  pass.dispatchWorkgroups(...this.dims.map(n=>Math.ceil(n/4)));pass.end();
  }
  // One solver step. Semi-Lagrangian advection is unconditionally stable; dt is still capped.
  step(encoder,dt,wind,profiler,slot=0){
