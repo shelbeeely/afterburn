@@ -13,6 +13,7 @@ run clouds AFTERBURN_FRAME_OUTPUT="$out/clouds" npm run validate:clouds
 run exhaust AFTERBURN_FRAME_OUTPUT="$out/exhaust" npm run validate:exhaust
 run exhaust-pad AFTERBURN_PAD_FRAME=1 AFTERBURN_FRAME_OUTPUT="$out/exhaust-pad" npm run validate:exhaust
 run pixels npm run validate:pixels
+run fluid npm run validate:fluid
 for p in pressurization propellant-leak cryo-collapse; do
   run "failure-$p" AFTERBURN_FAILURE_PROFILE=$p AFTERBURN_FRAME_OUTPUT="$out/failure-$p" npm run validate:failure
 done

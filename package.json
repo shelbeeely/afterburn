@@ -14,7 +14,8 @@
     "validate:falcon": "node tests/webgpu.falcon-model.mjs",
     "validate:failure": "node tests/webgpu.failure-frame.mjs",
     "validate:diagnostics": "node tests/webgpu.diagnostics.mjs",
-    "frames": "bash scripts/frames/capture.sh"
+    "frames": "bash scripts/frames/capture.sh",
+    "validate:fluid": "node tests/webgpu.fluid.mjs"
   },
   "devDependencies": {
     "webgpu": "0.6.2"
