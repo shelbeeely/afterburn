@@ -79,6 +79,7 @@ const wgslLib = {
 	'textureCube': 'textureSample',
 	'textureLod': 'textureSampleLevel',
 	'texelFetch': 'textureLoad',
+	'textureSize': 'textureDimensions',
 	'textureGrad': 'textureSampleGrad',
 	'floatBitsToInt': 'bitcast<i32>',
 	'floatBitsToUint': 'bitcast<u32>',
@@ -392,6 +393,12 @@ class WGSLEncoder {
 				const coords = this.emitExpression( node.params[ 1 ] ); // should be ivec
 				const lodFetch = node.params.length > 2 ? this.emitExpression( node.params[ 2 ] ) : '0';
 				code = `${wgslFn}(${textureName}, ${coords}, ${lodFetch})`;
+				break;
+
+			case 'textureSize':
+				// GLSL textureSize(t, lod) -> WGSL textureDimensions(t, lod). The unsigned
+				// result is converted by the surrounding vecN() constructor in our sources.
+				code = `${wgslFn}(${textureName}, ${uv})`;
 				break;
 
 			default:
