@@ -36,10 +36,12 @@ fn liveField(uv:vec3f)->vec3f{
  // billows (the cloud march does the same). This adds sub-cell detail; the grid sets the flow.
  let n=textureSampleLevel(detail,repeatSampler,uv*6.+vec3f(0.,-u.eyeAge.w*.03,0.),0.);
  let m=textureSampleLevel(detail,repeatSampler,uv*17.+n.rgb*.4,0.);
+ // Third octave at roughly the fine grid's cell scale (~1/128 of the domain) for filament edges.
+ let q=textureSampleLevel(detail,repeatSampler,uv*46.+m.rgb*.3,0.);
  let wall=min(min(min(uv.x,uv.y),uv.z),min(min(1.-uv.x,1.-uv.y),1.-uv.z));
  let boundary=smoothstep(0.,.06,wall+(n.a-.5)*.04);
- var s=max(vec3f(0.),textureSampleLevel(density,linearSampler,clamp(uv+(n.rgb-.5)*.035+(m.rgb-.5)*.008,vec3f(0.),vec3f(1.)),0.).rgb);
- let billow=mix(m.g,n.r,.4);
+ var s=max(vec3f(0.),textureSampleLevel(density,linearSampler,clamp(uv+(n.rgb-.5)*.02+(m.rgb-.5)*.006+(q.rgb-.5)*.003,vec3f(0.),vec3f(1.)),0.).rgb);
+ let billow=mix(mix(m.g,n.r,.4),q.g,.3);
  s.r=max(0.,s.r-(1.-billow)*.35*(1.-min(1.,s.r)))*mix(.75,1.25,m.b);
  // The reaction zone is cellular too: modulate flame and heat with the same billows.
  s.g*=mix(.45,1.35,billow);s.b*=mix(.7,1.15,billow);
@@ -145,7 +147,8 @@ fn fireColor(flame:f32,temperature:f32)->vec3f{
   // smoke. Only soot outside the hot zone is cold smoke that absorbs and scatters sunlight.
   // Flame and heat remain the actual fluid fields, with no added heat patches.
   let flame=max(0.,d.g-.04);let hot=smoothstep(.1,.95,d.b);
-  let hotZone=smoothstep(.02,.18,flame)*hot;
+  // Only soot in strongly reacting, hot gas is incandescent; cooler soot stays as dark lanes.
+  let hotZone=smoothstep(.1,.45,flame)*smoothstep(.45,1.2,d.b);
   let soot=max(0.,d.r-d.g*.2)*u.look.x;
   let sigma=(d.r*.18+pow(soot,.7)*.4*smoothstep(.004,.04,d.r))*u.info.y*(1.-hotZone);
   let alpha=1.-exp(-sigma*step);
@@ -158,7 +161,11 @@ fn fireColor(flame:f32,temperature:f32)->vec3f{
    if(u.eyeAge.w<0.){shade=vec3f(.32,.38,.45)+u.sunColor.rgb*(.1+.3*shadow);}
    smoke+=trans*alpha*shade;
    let core=smoothstep(.35,.78,d.g)*smoothstep(.55,.9,d.b);
-   let radiance=(28.+40.*core)*pow(flame,.8)*hot*flash*u.look.z;
+   // Thermal emission scales roughly with T^4 (illustrative mapping of solver heat to ~900-2250 K;
+   // entrained-air fireballs mostly radiate at 1300-1600 K, hotter only in the initial core),
+   // so small temperature differences give the strong hot-pocket / cool-lane contrast of real fireballs.
+   let kelvin=900.+450.*clamp(d.b,0.,3.);let thermal=pow(kelvin/1800.,4.);
+   let radiance=(40.+30.*core)*pow(flame,.8)*thermal*flash*u.look.z;
    // Luminous gas also absorbs (L = B(1-e^-tau)): an optically thick fireball shows its outer
    // layers instead of summing every metre, so brightness does not grow with fireball size.
    let contribution=trans*gasAlpha*fireColor(d.g,d.b)*radiance;

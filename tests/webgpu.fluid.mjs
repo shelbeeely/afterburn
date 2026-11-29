@@ -9,21 +9,22 @@ const {FluidSim}=await import('../dist/fluid-sim.js');
 const code=fs.readFileSync(new URL('../dist/gpu/fluid.wgsl',import.meta.url),'utf8');
 const N=32,extent=64,sim=new FluidSim(device,code,N);
 const half=h=>{const s=h>>15?-1:1,e=(h>>10)&31,m=h&1023;return e===0?s*m*2**-24:e===31?(m?NaN:s*Infinity):s*(1+m/1024)*2**(e-15);};
-async function read(texture){
- const row=N*8,buffer=device.createBuffer({size:row*N*N,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}),e=device.createCommandEncoder();
- e.copyTextureToBuffer({texture},{buffer,bytesPerRow:row,rowsPerImage:N},[N,N,N]);device.queue.submit([e.finish()]);
+async function read(texture,n=N){
+ const row=n*8,buffer=device.createBuffer({size:row*n*n,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}),e=device.createCommandEncoder();
+ e.copyTextureToBuffer({texture},{buffer,bytesPerRow:row,rowsPerImage:n},[n,n,n]);device.queue.submit([e.finish()]);
  await buffer.mapAsync(GPUMapMode.READ);const u16=new Uint16Array(buffer.getMappedRange().slice(0));buffer.unmap();buffer.destroy();
  const out=new Float32Array(u16.length);for(let i=0;i<u16.length;i++)out[i]=half(u16[i]);return out;
 }
-const cell=i=>{const c=i>>2,x=c%N,y=Math.floor(c/N)%N,z=Math.floor(c/N/N);return [x,y,z];};
+// Scalars live on the fine grid; centroids are reported in coarse-cell units.
+const F=()=>sim.fineDims[0],cell=i=>{const n=F(),k=N/n,c=i>>2,x=c%n,y=Math.floor(c/n)%n,z=Math.floor(c/n/n);return [x*k,y*k,z*k];};
 function stats(f){let mass=0,cy=0,spread=0,flame=0,fuel=0,heat=0,finite=true;
  for(let i=0;i<f.length;i+=4){if(![f[i],f[i+1],f[i+2],f[i+3]].every(Number.isFinite))finite=false;const [x,y,z]=cell(i);mass+=f[i];cy+=f[i]*y;spread+=f[i]*Math.hypot(x-N/2,z-N/2);flame=Math.max(flame,f[i+1]);fuel+=f[i+3];heat+=f[i+2];}
  return {mass,cy:cy/Math.max(1e-9,mass),spread:spread/Math.max(1e-9,mass),flame,fuel,heat,finite};}
 async function run(config,seconds,sourceSeconds=seconds,dt=1/30){
  sim.configure(config);const sources=config.sources;let first=null;
  for(let t=0;t<seconds;t+=dt){if(t>=sourceSeconds)sim.setSources([]);const e=device.createCommandEncoder();sim.step(e,dt,[0,0,0]);device.queue.submit([e.finish()]);
-  if(first===null&&t+dt>=Math.min(.5,seconds)){await device.queue.onSubmittedWorkDone();first=stats(await read(sim.field));}}
- await device.queue.onSubmittedWorkDone();sim.setSources(sources);return {first,last:stats(await read(sim.field)),vel:await read(sim.vel[0])};
+  if(first===null&&t+dt>=Math.min(.5,seconds)){await device.queue.onSubmittedWorkDone();first=stats(await read(sim.field,F()));}}
+ await device.queue.onSubmittedWorkDone();sim.setSources(sources);return {first,last:stats(await read(sim.field,F())),vel:await read(sim.vel[0])};
 }
 const centre=[extent/2,20,extent/2],base={origin:[0,0,0],extent,floor:true};
 const results={};

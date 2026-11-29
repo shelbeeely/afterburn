@@ -302,3 +302,13 @@ Launch-pad steam now comes from a second live solver instance (`dist/launch-stea
 `gpu/exposure.wgsl` adds a camera auto-exposure response. It meters the HDR fire and exhaust layer on the GPU, stops down within a fraction of a second when a fireball fills the frame, and recovers over about a second, as in the reference footage. The failure raster test asserts the stop-down, and that inert nitrogen vapour does not trigger it.
 
 Neither solver's cost has been measured on a Pixel 10. During the first ~90 s of a launch the steam solver adds one sub-step per frame of advection, vorticity, divergence and 20 Jacobi iterations on 98k cells.
+
+### Higher-resolution fire
+- **Two grids:** the solver now runs two resolutions, in the style of wavelet turbulence. Velocity, oxidizer, buoyancy and the pressure solve stay on the coarse grid (48³/64³/80³). Smoke, flame, heat and fuel advect, burn and render on a grid twice as fine per axis, capped at 128 cells per axis. For a full Falcon 9 pad fireball, cells go from ~8 m to ~4 m.
+- **MacCormack advection:** the fine fields use a forward pass, a backward error correction and a min/max limiter, to stop trilinear re-interpolation blurring them.
+- **Sub-grid eddies:** procedural eddies from two tileable noise octaves, scaled by the local resolved speed, roll the fine fields below the coarse grid's scale.
+- **Flame propagation:** a cell ignites when burning gas lies within one flame-speed step, so the front speed no longer depends on grid resolution. Explicit diffusion was capped by its stability limit on finer grids.
+- **Rendering:** emission follows T⁴, with solver heat mapped to roughly 900–2250 K (illustrative), and only strongly reacting hot soot is incandescent. Cooler soot therefore stays as dark lanes inside the fire instead of a uniform white-yellow body.
+- **Hypergolic releases:** they carry no separate ignition heat, and their excess NTO flashes to an orange-brown NO2 cloud.
+
+The fine grid costs about 8× the cells of the coarse scalar step, plus one extra pass. It has not been measured on a Pixel 10.

@@ -24,7 +24,9 @@ export function fluidPlan(flight){
  const params={sootPerFuel:.9*look.soot,burnRate:clamp(6/duration,.4,3),buoyancy:9,cooling:clamp(4/duration,.25,1),flameGain:1};
  const wind=[(flight.wind??0)*Math.cos(flight.heading??0),0,(flight.wind??0)*Math.sin(flight.heading??0)];
  const at=(x,y,z)=>[x,y,z];
- const burst=(t,y,scale=1)=>t>=rupture&&t<rupture+BURST?[{position:at(origin[0],y,origin[2]),radius:core*scale,fuel:3/BURST,oxidizer:3/BURST,heat:4/BURST,smoke:.2/BURST,outward}]:[];
+ // Hypergolic propellants ignite on contact, so their burst carries no separate ignition heat.
+ const hypergolic=!!f.inventory?.byFuel?.hypergolic;
+ const burst=(t,y,scale=1)=>t>=rupture&&t<rupture+BURST?[{position:at(origin[0],y,origin[2]),radius:core*scale,fuel:3/BURST,oxidizer:(hypergolic?5:3)/BURST,heat:(hypergolic?.2:4)/BURST,smoke:(hypergolic?1.6:.2)/BURST,outward}]:[]; /* hypergolic: excess NTO (O/F ~1.65) flashes to orange-brown NO2 */
  const groundFire=(t,start)=>t>=start&&t<start+duration?[{position:at(origin[0],6,origin[2]),radius:Math.max(8,D*(.1+.1*Math.min(1,(t-start)/2))),fuel:2.4,oxidizer:2,heat:1.8,smoke:.25,velocity:[0,4,0]}]:[];
  // Cold oxygen boil-off vents from the side of a loaded vehicle before the failure (as in the
  // reference footage); the dense vapour sinks and drifts downwind.
@@ -46,7 +48,7 @@ export function fluidPlan(flight){
   // Vapour pools unlit under the vehicle, then deflagrates; the tanks stay intact (no burst).
  // Leaked vapour has spread and mixed with air, carried as available oxidizer (premixed cloud).
   params.flameSpeed=45;
-  sourcesAt=t=>[...(t<rupture?[{position:at(origin[0],3,origin[2]),radius:Math.max(10,D*.12),fuel:1.4,oxidizer:1.4,heat:-.15,outward:3}]:[]),
+  sourcesAt=t=>[...(t<rupture?[{position:at(origin[0],3,origin[2]),radius:Math.max(12,D*.2),fuel:2,oxidizer:2,heat:-.15,outward:5}]:[]),
    ...(t>=rupture&&t<rupture+.25?[{position:at(origin[0],2,origin[2]),radius:Math.max(6,D*.06),heat:5}]:[])];
  }else if(f.combustive===false){
   // Inert proof-test failure: cold, dense vapour that slumps and spreads; it can never burn.
