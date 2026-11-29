@@ -28,4 +28,7 @@ AGENTS.md (imported above) holds the product goal, working rules and validation 
 - The cloud field shows complete solves only and eases between them (`CloudField.advanceBlend`). Don't publish partial slices.
 - Staging-fault recontact applies only to the stage just separated, using a 3D overlap check and a momentum-conserving impulse (`RECONTACT` in `dist/failure-sim.js`). Constants are illustrative.
 - There is no water or planar reflection any more (removed for performance). Don't reintroduce a second full scene render without profiling on the device.
+- Failure fire/smoke is the live solver (`dist/gpu/fluid.wgsl`, `dist/fluid-sim.js`); sources come from `dist/failure-fluid.js`. Raster tests must pass `fluid:` in their shader set or the pipeline silently falls back to the offline bank. Uniform writes all land before a command buffer runs, so each solver sub-step uses its own uniform buffer.
+- Event scenarios live in `dist/failure-scenarios.js` (eligibility by load state). Inert proof-test modes (`cryo-collapse`, `bulkhead-blowoff`, `thrust-puck`) must never get fuel or ignition sources. Booster 7 base vapour must not break the load path.
+- Minified lines: never add a `//` comment inside a line of runtime code; use `/* */`.
 - Performance claims need physical Pixel 10 data: `?diagnostics=1&seed=N&vehicle=<id>&weather=<i>`, then save the report after the flight.

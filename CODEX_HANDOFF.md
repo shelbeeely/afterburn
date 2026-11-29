@@ -11,7 +11,7 @@ Use a current Node.js environment (Node 22 or newer is a reasonable baseline), n
 
 Run `python3 -m http.server 8000 --directory dist` and open the preview over localhost or an HTTPS preview. WebGPU requires an available compatible adapter and a secure browser context. Serving plain HTTP from a remote IP is insufficient.
 
-`npm test` runs the CPU/source/asset suite (86 tests after the Claude Code session of November 29, 2026; see CLAUDE.md for its additions). `npm run validate:webgpu` checks native Dawn pipeline creation using its null backend. Native raster tests require a functional Vulkan adapter; software Vulkan can check images, but its timings do not represent a Pixel 10.
+`npm test` runs the CPU/source/asset suite (103 tests after the Claude Code session of November 29, 2026; see CLAUDE.md and the README's live-solver section for its additions). `npm run validate:webgpu` checks native Dawn pipeline creation using its null backend. Native raster tests require a functional Vulkan adapter; software Vulkan can check images, but its timings do not represent a Pixel 10.
 
 ## Current behavior and limits
 Launches randomize the vehicle and weather and progress through temperature-dependent loading, ignition, flight and staging. The fleet includes Falcon-style rockets, Saturn V, SLS and Shuttle variants. Model fidelity varies: Falcon 9 has authored levels of detail and textured hardware, Shuttle can load the included NASA geometry, and some other vehicles remain procedural.

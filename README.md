@@ -57,7 +57,7 @@ These are cinematic family-specific approximations, not validated performance mo
 
 The Pixel 10 / PowerVR driver path has documented WebGPU compatibility issues; a working adapter cannot be inferred from the phone name alone. Chromium's driver notes are recorded at https://issuetracker.google.com/issues/520126488 . The app uses capability checks and device-loss / validation-error messages. It has not been benchmarked or visually reviewed on a physical Pixel 10.
 
-The numerical / lifecycle suite passes 86 tests. Native command / shader validation uses Dawn's null backend; the additional exhaust visibility regression described below uses actual Vulkan raster output. Browser visuals, sustained frame rate, heat and battery behavior remain unverified. Earlier Mesa OpenGL ES software previews applied to the previous renderer and are not validation of this WebGPU revision.
+The numerical / lifecycle suite passes 103 tests. Native command / shader validation uses Dawn's null backend; the additional exhaust visibility regression described below uses actual Vulkan raster output. Browser visuals, sustained frame rate, heat and battery behavior remain unverified. Earlier Mesa OpenGL ES software previews applied to the previous renderer and are not validation of this WebGPU revision.
 
 ## References
 
@@ -250,3 +250,44 @@ The cinematic pressure-failure camera gradually reframes from the upper rupture 
 The current failure system removes whole-stage mesh hiding and stage-group detachment from the failure renderer. Exact axial clipping preserves surface area and UVs; local casing regions leave visible openings. Pressure ruptures and thermally weakened shells eject those regions before the upper structure is released. Cold proof-test collapse uses a local deforming band with zero combustion emission.
 
 Run `npm test` for mechanics and geometry checks, `npm run validate:webgpu` for pipeline validation, and `AFTERBURN_FAILURE_PROFILE=pressurization npm run validate:failure` (also `propellant-leak`, `cryo-collapse`) on a rendering Vulkan adapter. The native raster fixture waits for the modeled rupture rather than a prescribed delay, captures an effects-disabled geometry view, and checks hot fire, no stale powered exhaust, foreground occlusion and cold non-emission. Software Vulkan timings do not establish 30 FPS on a physical Pixel 10. Geometry preparation increases memory and preparation work; physical-device profiling remains necessary.
+
+## Live fluid solver and event scenarios (Claude Code session, November 29, 2026)
+
+### Live GPU fluid solver
+Failure fire, smoke and cryogenic vapour now come from a live Eulerian solver on the GPU (`dist/gpu/fluid.wgsl`, driven by `dist/fluid-sim.js`). Each step runs semi-Lagrangian advection, Boussinesq buoyancy (hot gas rises; cold, dense vapour sinks and spreads along the ground), vorticity confinement, a mixing-limited fuel/air combustion closure, turbulent flame propagation through fuel-laden cells, and a 22-iteration Jacobi pressure projection. An advected oxidizer field (the velocity texture's fourth channel) represents released LOX, entrained air in leaked vapour, or NTO; hypergolic pairs ignite on contact. The scalar output keeps the offline bank's layout (smoke, flame, heat, fuel), so `gpu/failure.wgsl` samples either source. The offline Mantaflow bank remains the fallback when the solver is unavailable.
+
+The grid follows the adaptive volume quality (48³ / 64³ / 80³) and runs only while a failure is active. Each frame takes one 1/20 s sub-step at 30 fps; long gaps are bounded, and a freshly configured event replays its own history once. No physical Pixel 10 cost has been measured: profile the `fluid-*` GPU passes before relying on it.
+
+`dist/failure-fluid.js` turns the modeled failure into sources: a premixed burst at the rupture height, a falling spill and a pool fire for upper-stage ruptures; unlit vapour, then ignition and tank rupture, for leaks; and cold vapour only for inert proof tests. Release rates and flame speeds are illustrative scalings. This is a reduced-order solver, not validated combustion or cryogenic-flow modeling.
+
+### Propellant-scaled fireballs
+Fireball size, duration and lift-off follow the empirical Project PYRO correlations for LO2/RP-1 and LO2/LH2 tank explosions (`dist/fireball.js`): D = 3.86 W^0.32 m and t = 0.299 W^0.32 s, with W the liquid propellant aboard. Solid propellant is excluded from W. The fuel mix sets soot, smoke albedo, flame radiance and smoke tint (kerosene: sooty; hydrogen: pale, steam-like; solid: white alumina; hypergolic: orange-brown NO2). The failure shader uses an emission-absorption model: soot inside the reaction zone is incandescent, cold soot outside absorbs, so brightness does not grow with fireball size. The rupture camera frames the growing fireball.
+
+### Event scenarios
+A loading failure is drawn at random from scenarios modeled on publicly reported pad and test-stand events (`dist/failure-scenarios.js`), filtered by load state. They run on the existing fleet, not on the vehicles involved. They are illustrative simulations informed by public accounts, not engineering reconstructions. `?scenario=<id>` replays one when it is eligible.
+
+| id | Load state | Modeled mechanism (on the existing fleet) | Modeled on |
+| --- | --- | --- | --- |
+| `amos-6` | fueled | Upper-tank vessel failure; spill, ground fire, lower stage stays on intact mounts | Falcon 9 / Amos-6, 2016 |
+| `dragon-helium-line` | fueled, payload | Small hypergolic system fails at the payload; contact ignition, NO2-tinted cloud | Crew Dragon Demo-1 capsule, 2019 |
+| `mk1-bulkhead` | proof test | Top bulkhead ruptures under pressure; head blown upward, nitrogen jet | Starship Mk1, 2019 |
+| `sn1-thrust-puck` | proof test | Aft structure fails; vented gas lifts the stack off its mounts, it crumples on landing | Starship SN1, 2020 |
+| `sn3-underpressure` | proof test | Under-pressurized lower tank buckles in place | Starship SN3, 2020 |
+| `sn4-umbilical-leak` | fueled | Leaked vapour pools at the base, ignites, tanks rupture | Starship SN4, 2020 |
+| `booster7-base-vapor` | fueled | Vapour under the vehicle deflagrates; aft skirt damaged, vehicle stays standing | Super Heavy Booster 7, 2022 |
+| `ship36-nose-copv` | fueled | Vessel failure in the nose; spill and ground fire | Starship Ship 36, 2025 |
+
+The supplied Amos-6 clip (50 frames at 10 fps) set these targets:
+- white oxygen vents sinking downwind before the failure;
+- a fireball at the top of the upper stage that grows past the vehicle within a second;
+- burning spill pouring to a ground fire;
+- a dark soot column, with the first stage left standing and burning at its base.
+
+Camera auto-exposure darkening during the fireball is visible in that footage and is not modeled yet.
+
+### Validation
+- `npm run validate:fluid` checks on a real compute backend (lavapipe) that hot gas rises, cold vapour sinks and spreads, fuel burns only when ignited or hypergolic, and the projection removes divergence.
+- `AFTERBURN_FAILURE_SCENARIO=<id> npm run validate:failure` renders one scenario. `npm run frames -- <dir>` renders all eight plus the original profiles.
+- Visibility floors scale with the modeled fireball area, and the ground-fire frame is timed from the spill's impact.
+
+These checks establish behaviour on software Vulkan. They do not establish photographic equivalence or Pixel 10 performance.

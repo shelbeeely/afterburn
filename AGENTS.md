@@ -18,7 +18,7 @@ Read CODEX_HANDOFF.md and README.md before changing code. Runtime files are serv
 ## Working rules
 Fix observed behavior rather than adding cosmetic effects to hide it. Keep stage separation distinct from structural failure: do not detach every intact stage when a fault is triggered. Preserve intact pad hold-downs when the shell above them ruptures. Powered exhaust must remain off after failure even if an old emitter flag becomes nonzero. Keep cold proof-test collapse noncombustive.
 
-Use pressure, temperature and load state to determine modeled failure, not a cinematic countdown. Current structural constants are illustrative; do not describe them as measured vehicle limits, validated FEA, live CFD or an engineering accident reconstruction. The fire volume is an offline Mantaflow solve played back with real-time placement and shading.
+Use pressure, temperature and load state to determine modeled failure, not a cinematic countdown. Current structural constants are illustrative; do not describe them as measured vehicle limits, validated FEA, live CFD or an engineering accident reconstruction. Failure fire and smoke come from a live reduced-order GPU fluid solver (gpu/fluid.wgsl), with the offline Mantaflow bank as fallback; neither is validated combustion. Event scenarios are modeled on public accounts of real events and run on the existing fleet; do not present them as reconstructions.
 
 Avoid arbitrary quality reductions. Profile clouds, exhaust, failure volumes, reflection and postprocessing separately. Maintain readable flame detail, dense smoke, stable clouds, correct depth occlusion and plausible separation. Do not claim the 30 FPS target is achieved without physical Pixel 10 measurements.
 
