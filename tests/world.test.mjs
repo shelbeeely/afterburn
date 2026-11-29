@@ -11,10 +11,23 @@ test('the world has no water or reflection and no sunken basins where the water 
  for(const f of fs.readdirSync(new URL('../dist/',import.meta.url)).filter(f=>f.endsWith('.js')))assert.doesNotMatch(fs.readFileSync(new URL('../dist/'+f,import.meta.url),'utf8'),/planar-reflection|PlanarReflection/,f);
  assert.doesNotMatch(fs.readFileSync(new URL('../dist/gpu/final.wgsl',import.meta.url),'utf8'),/planarReflection/);
 });
-// The pad shadow map (a +-150 m frustum) was redrawn every frame for the whole flight,
-// re-rendering the scene into it long after the vehicle had left.
-test('sun shadow redraws only while the pad frustum can change, plus one clearing redraw',()=>{
+// The shadow map once covered only +-150 m around the pad (nothing beyond cast shadows) and was
+// redrawn every frame. It now follows the camera's view and redraws only when its fit moves, while
+// the vehicle or debris is low, plus one clearing redraw.
+test('sun shadow redraws only when its camera fit moves or the vehicle is near the ground',()=>{
  const src=fs.readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
- assert.match(src,/const shadowLive=running&&flight\.phase!=='loading'&&\(flight\.height<600\|\|!!flight\.failure\);if\(shadowLive\|\|shadowWasLive\)sun\.shadow\.needsUpdate=true;shadowWasLive=shadowLive;/);
+ assert.match(src,/const refit=fitSunShadow\(sun,sky\.uniforms\.sunDirection\.value,camera\.position,look,shadowFit\);if\(refit\|\|shadowLive\|\|shadowWasLive\)sun\.shadow\.needsUpdate=true;/);
  assert.doesNotMatch(src,/if\(running&&flight\.phase!=='loading'\)sun\.shadow\.needsUpdate=true;/);
+ assert.doesNotMatch(src,/left:-150,right:150/,'no fixed pad-only frustum');
+});
+test('camera-fitted shadow focus stays near the view and snaps to whole texels',async()=>{
+ const {shadowFocus,snapToTexels,fitSunShadow,SUN_SHADOW}=await import('../dist/sun-shadow.js');
+ const cam=new T.Vector3(180,20,330),look=new T.Vector3(0,40,0),f=shadowFocus(cam,look);
+ assert.equal(f.y,0);assert(f.distanceTo(new T.Vector3(cam.x,0,cam.z))<=SUN_SHADOW.halfSize*.8+1e-6,'camera foreground inside the map');
+ const sun=new T.Vector3(-.45,.65,-.5),texel=2*SUN_SHADOW.halfSize/2048,a=snapToTexels(f,sun,texel),b=snapToTexels(f.clone().add(new T.Vector3(texel*.2,0,0)),sun,texel);
+ assert(a.distanceTo(b)<texel*.75,'sub-texel motion does not move the frustum');
+ const light=new T.DirectionalLight();light.shadow.mapSize.set(2048,2048);const state={};
+ assert(fitSunShadow(light,sun,cam,look,state));assert(!fitSunShadow(light,sun,cam,look,state),'no refit without movement');
+ assert(fitSunShadow(light,sun,new T.Vector3(400,20,330),look,state),'refit when the view moves');
+ assert(light.target.position.distanceTo(new T.Vector3(400,0,330))<SUN_SHADOW.halfSize,'map follows the camera beyond the old pad box');
 });

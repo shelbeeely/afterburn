@@ -10,7 +10,7 @@ The presentation target is **30 fps / 33.33 ms**. A deadline-based frame pacer r
 
 Sustained work above 28 ms reduces quality in bounded tiers, no faster than every 1.5 seconds. It reduces cloud resolution first, then the drawing-buffer cap, down to 960 pixels / 0.32 volume scale / 40 cloud intervals. Sustained work below 22 ms restores detail slowly (120 fast samples and at least five seconds between increases), up to 1440 pixels / 0.65 volume scale / 72 cloud intervals. Geometry and exhaust use the full drawing buffer; atmospheric upsampling remains depth-aware. These budgets are not measured Pixel 10 performance results.
 
-Native WebGPU does the rendering throughout. Three.js 0.180.0 renders the opaque geometry; native WGSL passes render the exhaust, instanced particle billboards, volumetric clouds / smoke and a depth-aware final composite. A GPU compute pass caches optical depth and skylight visibility. Flight, thermal loading, moisture transport and fallback pad-smoke advection run on the CPU; the preferred pad steam plays back an offline fluid bake. The renderer uses baseline buffers and textures, without requesting optional features or relying on vertex storage buffers.
+Native WebGPU does the rendering throughout. Three.js 0.187.0 renders the opaque geometry; native WGSL passes render the exhaust, instanced particle billboards, volumetric clouds / smoke and a depth-aware final composite. A GPU compute pass caches optical depth and skylight visibility. Flight, thermal loading, moisture transport and fallback pad-smoke advection run on the CPU; the preferred pad steam plays back an offline fluid bake. The renderer uses baseline buffers and textures, without requesting optional features or relying on vertex storage buffers.
 
 ## Run and validate
 
@@ -312,3 +312,23 @@ Neither solver's cost has been measured on a Pixel 10. During the first ~90 s of
 - **Hypergolic releases:** they carry no separate ignition heat, and their excess NTO flashes to an orange-brown NO2 cloud.
 
 The fine grid costs about 8× the cells of the coarse scalar step, plus one extra pass. It has not been measured on a Pixel 10.
+
+### Three.js r187, cumulus clouds, ground and shadows
+- **Three.js upgrade:** vendored Three.js moved from r180 to r187 (`three.core.js`, `three.webgpu.js`, `three.tsl.js`, unmodified upstream builds).
+  - The upstream r180 `three.webgpu.js` contained a live `import` of a third-party WebGPU debugging script from `greggman.github.io`, so every page load fetched and ran it. r187 ships that line commented out.
+  - The unused standalone `three.module.js` was removed.
+  - The cascaded-shadow add-on (`dist/vendor/addons/CSMShadowNode.js`, `CSMFrustum.js`) is vendored with local import paths.
+  - The MIT licence is in `THREE-LICENSE.txt`.
+  - The native pipeline's render-target interface guard, null-backend validation and every raster check pass on r187.
+- **Clouds:** they are modelled after Schneider's Horizon Zero Dawn approach, not built from ellipsoids.
+  - The CPU moisture field is a periodic weather map (coverage).
+  - A cloud-type height profile gives flat bases and rounded tops.
+  - A 128³ Perlin-Worley texture, baked at startup (`gpu/cloud-noise.wgsl`), forms connected billows.
+  - Worley erosion breaks the edges: wispy below, billowy above.
+  - Two short sunward density probes add self-shadow below the light-cache resolution.
+  - Direct sun has a plausible sun:sky ratio, so sunlit tops read white over grey bases.
+- **Ground:** layered coastal ground of scrub, dry grass, sand and damp soil at landscape and canopy scales, with bush-clump shading and distance-faded grain. 4,000 instanced shrubs around the pad and a 1,400-crown tree line toward the horizon. Authored approximations, not scans.
+- **Shadows:**
+  - The sun shadow map follows the camera's view (`dist/sun-shadow.js`): 900 m at 2048², texel-snapped, soft PCF. It replaces the fixed ±150 m pad box.
+  - The terrain traces toward the sun into the cloud layer, so cloud shadows move across the landscape.
+  - Cascades using the vendored add-on are the next step.
