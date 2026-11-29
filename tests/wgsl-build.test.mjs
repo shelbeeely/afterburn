@@ -24,3 +24,10 @@ test('light-cache extinction and encoding match the view march',async()=>{
  assert.match(atmo,/optical=cached\.r\*cached\.r\*16\./);assert.match(atmo,/cached\.g\*cached\.g\*16\./);
  const {code}=load('volume');assert.match(code,/\( cached\.r \* cached\.r \) \* 16\./);
 });
+// Thick steam/cloud looked flat grey: only single scattering plus a weak .2 multiple term,
+// and engine light crossed steam with 35% of its optical depth (tinting the whole bank).
+test('volume lighting uses multiple-scattering octaves and full engine-light extinction',()=>{
+ const atmo=fs.readFileSync(new URL('../dist/atmosphere.js',import.meta.url),'utf8');
+ assert.match(atmo,/multiple=\.5\*exp\(-optical\*\.5\)[^;]*\+\.25\*exp\(-optical\*\.25\)[^;]*\+\.125\*exp\(-optical\*\.125\);/);
+ assert.match(atmo,/engineDepth=cached\.g\*cached\.g\*16\.\*smokeOpacity;/);assert.doesNotMatch(atmo,/\*\.35\*smokeOpacity/);
+});
