@@ -56,3 +56,25 @@ test('an already airborne rocket is never reattached to the pad and keeps its at
 });
 
 test('fluid atlas prioritizes early reaction frames while retaining the final smoke state',()=>{const m=JSON.parse(fs.readFileSync(new URL('../dist/assets/failure-volume.json',import.meta.url)));assert.deepEqual(m.sourceFrames,[3,6,10,14,19,25,32,40,52,66,81,96]);assert.equal(m.statistics.filter(s=>s.flame>1).length,7);assert.equal(m.statistics.at(-1).flame,0);assert.equal(m.size**3*m.frames*4,24576000);});
+// Staging faults once chose the most recently dropped core stage, however old or distant:
+// in Saturn V's S-II coast that was the S-IC (~220 s earlier) and the fault injected ~4 km/s.
+// Contact also used only the axial gap, so Shuttle "struck" a tank that had moved 9 m aside.
+function flightUntil(vehicle,predicate,limit=600){const s=createFlight(()=>.5,{temperature:288,wind:8},vehicle);while(s.phase==='loading')advanceFlight(s,1/120);for(let i=0;i<limit*120&&!predicate(s);i++)advanceFlight(s,1/120);assert(predicate(s),'scenario reached');return s;}
+const speed=s=>activeVelocity(s);
+test('staging fault never targets a stale dropped stage or injects large velocity',()=>{
+ const s=flightUntil(FLEET.find(v=>v.id==='saturn-v'),s=>s.stage===1&&s.cutoffTime!==null&&s.time-s.cutoffTime<1);
+ const before=speed(s);assert(triggerFailure(s,()=>.5));assert.equal(s.failure.kind,'staging');
+ const after=speed(s),dv=Math.hypot(...after.map((v,i)=>v-before[i]));assert(dv<20,`delta-v ${dv}`);assert.notEqual(s.failure.collisionWith,'stage0');assert(s.failure.jointCollapse);
+});
+test('recontact needs lateral overlap: a tank that moved aside is not struck',()=>{
+ const s=flightUntil(FLEET.find(v=>v.id==='shuttle-discovery'),s=>s.dropped.some(d=>d.id==='stage0')&&s.time-s.dropped.find(d=>d.id==='stage0').created>4);
+ assert(triggerFailure(s,()=>.5));for(let i=0;i<480;i++)advanceFlight(s,1/120);assert(!s.events.some(e=>e.type==='failure-collision'));
+});
+test('recontact impulse is shared so modeled linear momentum is conserved',()=>{
+ const s=flightUntil(FLEET[0],s=>s.stage===1&&s.dropped.some(d=>d.id==='stage0'));
+ const prev=s.dropped.find(d=>d.id==='stage0'),va=speed(s),vp=prev.velocity.slice(),ma=s.mass,mp=prev.mass;
+ assert(triggerFailure(s,()=>.5));assert.equal(s.failure.collisionWith,'stage0');
+ const da=speed(s).map((v,i)=>v-va[i]),dp=prev.velocity.map((v,i)=>v-vp[i]);
+ for(let i=0;i<3;i++)assert(Math.abs(ma*da[i]+mp*dp[i])<1e-6*ma,`axis ${i}`);
+ assert(Math.hypot(...da)<10);
+});
