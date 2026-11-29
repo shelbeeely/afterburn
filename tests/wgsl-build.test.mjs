@@ -31,3 +31,12 @@ test('volume lighting uses multiple-scattering octaves and full engine-light ext
  assert.match(atmo,/multiple=\.5\*exp\(-optical\*\.5\)[^;]*\+\.25\*exp\(-optical\*\.25\)[^;]*\+\.125\*exp\(-optical\*\.125\);/);
  assert.match(atmo,/engineDepth=cached\.g\*cached\.g\*16\.\*smokeOpacity;/);assert.doesNotMatch(atmo,/\*\.35\*smokeOpacity/);
 });
+// exp(-|raw depth delta|*3000) on standard perspective depth (near 1, far 200 km) weighted a
+// 1 km rocket against the sky at ~0.05 and at 10 km ~0.74, so clouds bled over silhouettes.
+test('volume upsampling weights neighbours by relative linear depth with a nearest fallback',()=>{
+ const f=fs.readFileSync(new URL('../dist/gpu/final.wgsl',import.meta.url),'utf8');
+ assert.doesNotMatch(f,/\*3000\./);assert.match(f,/fn linearDepth\(d:f32\)->f32/);
+ assert.match(f,/exp\(-relative\*8\.\)/);assert.match(f,/select\(nearest,sum\/max\(weights,1\.e-6\),weights>\.02\)/);
+ const raw=z=>(1/1-1/z)/(1/1-1/200000),rel=(a,b)=>Math.abs(a-b)/Math.min(a,b);
+ assert(Math.exp(-Math.abs(raw(10000)-1)*3000)>.7,'documented old leak');assert(Math.exp(-rel(10000,1e7)*8)<1e-3);
+});
