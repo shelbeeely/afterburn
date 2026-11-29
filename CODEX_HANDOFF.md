@@ -11,7 +11,7 @@ Use a current Node.js environment (Node 22 or newer is a reasonable baseline), n
 
 Run `python3 -m http.server 8000 --directory dist` and open the preview over localhost or an HTTPS preview. WebGPU requires an available compatible adapter and a secure browser context. Serving plain HTTP from a remote IP is insufficient.
 
-`npm test` runs the CPU/source/asset suite. The last release passed 73 tests. `npm run validate:webgpu` checks native Dawn pipeline creation using its null backend. Native raster tests require a functional Vulkan adapter; software Vulkan can check images, but its timings do not represent a Pixel 10.
+`npm test` runs the CPU/source/asset suite (86 tests after the Claude Code session of November 29, 2026; see CLAUDE.md for its additions). `npm run validate:webgpu` checks native Dawn pipeline creation using its null backend. Native raster tests require a functional Vulkan adapter; software Vulkan can check images, but its timings do not represent a Pixel 10.
 
 ## Current behavior and limits
 Launches randomize the vehicle and weather and progress through temperature-dependent loading, ignition, flight and staging. The fleet includes Falcon-style rockets, Saturn V, SLS and Shuttle variants. Model fidelity varies: Falcon 9 has authored levels of detail and textured hardware, Shuttle can load the included NASA geometry, and some other vehicles remain procedural.
@@ -29,7 +29,7 @@ The structural model is approximate: wall thickness, strengths and fault ramps a
 6. Refine temperature-dependent propellant density, conditioning, loading and engine behavior using documented inputs and clearly stated approximation boundaries.
 
 ## Performance and test guidance
-The existing adaptive pixel budget, bounded volume passes, cached fluid data, LODs, preparation behind the fade and optional diagnostics provide a starting point. Preserve geometry/physics correctness when tuning shaders. Prefer reducing volumetric work selectively, reusing stable lighting and avoiding unnecessary reflections before sacrificing rocket or plume readability. No current per-pass budget is a measured physical-device result.
+The water and its planar-reflection pass were removed (dry coastal land instead) to save the mirrored second scene render. The existing adaptive pixel budget, bounded volume passes, cached fluid data, LODs, preparation behind the fade and optional diagnostics provide a starting point. Preserve geometry/physics correctness when tuning shaders. Prefer reducing volumetric work selectively, reusing stable lighting and avoiding unnecessary reflections before sacrificing rocket or plume readability. No current per-pass budget is a measured physical-device result.
 
 Relevant commands: `npm run validate:clouds`, `validate:exhaust`, `validate:cinema`, `validate:failure`, `validate:falcon`, `validate:diagnostics`. Read the scripts before invoking hardware-specific checks. `AFTERBURN_FAILURE_PROFILE` selects a loading failure for the failure raster fixture. `AFTERBURN_FRAME_OUTPUT` saves 480 × 720 RGBA images for inspection. Bake scripts require Blender and Python dependencies beyond the ordinary runtime setup; existing banks are committed, so rebaking is not required to launch.
 

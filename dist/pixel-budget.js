@@ -1,18 +1,17 @@
 // A 33.33 ms presentation target with headroom for browser compositing.
 const LEVELS=[
- {longEdge:1080,volumeScale:.32,steps:40,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1200,volumeScale:.32,steps:40,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1440,volumeScale:.32,steps:40,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1440,volumeScale:.36,steps:48,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1440,volumeScale:.42,steps:56,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1440,volumeScale:.5,steps:56,reflectionEvery:4,reflectionScale:.25},
- {longEdge:1440,volumeScale:.5,steps:56,reflectionEvery:2,reflectionScale:.35},
- {longEdge:1440,volumeScale:.55,steps:64,reflectionEvery:2,reflectionScale:.35},
- {longEdge:1440,volumeScale:.6,steps:64,reflectionEvery:2,reflectionScale:.35},
- {longEdge:1440,volumeScale:.65,steps:72,reflectionEvery:2,reflectionScale:.35}
+ {longEdge:1080,volumeScale:.32,steps:40},
+ {longEdge:1200,volumeScale:.32,steps:40},
+ {longEdge:1440,volumeScale:.32,steps:40},
+ {longEdge:1440,volumeScale:.36,steps:48},
+ {longEdge:1440,volumeScale:.42,steps:56},
+ {longEdge:1440,volumeScale:.5,steps:56},
+ {longEdge:1440,volumeScale:.55,steps:64},
+ {longEdge:1440,volumeScale:.6,steps:64},
+ {longEdge:1440,volumeScale:.65,steps:72}
 ];
 export class PixelBudget{
- constructor(){this.fps=30;this.level=6;Object.assign(this,LEVELS[this.level]);this.lastChange=0;this.slow=0;this.fast=0;this.averageMs=0;this.lastFrameMs=0;this.samples=[];this.p90Ms=0;this.p95Ms=0;this.history=[];}
+ constructor(){this.fps=30;this.level=5;Object.assign(this,LEVELS[this.level]);this.lastChange=0;this.slow=0;this.fast=0;this.averageMs=0;this.lastFrameMs=0;this.samples=[];this.p90Ms=0;this.p95Ms=0;this.history=[];}
  size(cssWidth,cssHeight,dpr=1){const ratio=Math.min(dpr,2,this.longEdge/Math.max(cssWidth,cssHeight));return {ratio,width:Math.max(1,Math.round(cssWidth*ratio)),height:Math.max(1,Math.round(cssHeight*ratio))};}
  // Measure CPU frame work through GPU queue completion, excluding the frame cap's idle time.
  // This is completion latency, not a hardware timestamp query or presentation measurement.

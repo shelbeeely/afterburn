@@ -9,7 +9,7 @@ test('sustained render cost reduces resolution and restores detail only with las
 });
 test('isolated stalls and samples near the budget do not oscillate quality',()=>{
  const p=new PixelBudget();for(let i=0;i<300;i++)p.observe(25,i*1000/30);p.observe(1000,10000);
- for(let i=1;i<300;i++)p.observe(25,10000+i*1000/30);assert.equal(p.level,6);
+ for(let i=1;i<300;i++)p.observe(25,10000+i*1000/30);assert.equal(p.level,5);
  assert(!p.observe(NaN,30000));assert(!p.observe(-1,30001));
 });
 for(const hz of [45,60,90,120,144])test('deadline pacing averages 30 fps on a '+hz+' Hz display',()=>{
@@ -19,4 +19,5 @@ for(const hz of [45,60,90,120,144])test('deadline pacing averages 30 fps on a '+
 });
 test('a stalled or resumed frame does not trigger catch-up rendering',()=>{const p=new FramePacer();assert(p.due(0));assert(p.due(1000));assert(!p.due(1000.1));p.reset();assert(p.due(5000));assert(!p.due(5001));});
 
-test('first quality reduction saves reflection work before reducing clouds or geometry',()=>{const p=new PixelBudget();for(let i=0;i<100;i++)p.observe(40,i*1000/30);assert.equal(p.level,5);assert.equal(p.longEdge,1440);assert.equal(p.volumeScale,.5);assert.equal(p.reflectionEvery,4);assert.equal(p.reflectionScale,.25);});
+// With the planar reflection removed, the first reduction trims volume detail, never geometry resolution.
+test('first quality reduction lowers volume detail before drawing-buffer resolution',()=>{const p=new PixelBudget();assert.equal(p.level,5);assert.equal(p.volumeScale,.5);assert.equal(p.steps,56);for(let i=0;i<100;i++)p.observe(40,i*1000/30);assert.equal(p.level,4);assert.equal(p.longEdge,1440);assert(p.volumeScale<.5);assert.equal(p.reflectionEvery,undefined);});
