@@ -40,3 +40,13 @@ test('volume upsampling weights neighbours by relative linear depth with a neare
  const raw=z=>(1/1-1/z)/(1/1-1/200000),rel=(a,b)=>Math.abs(a-b)/Math.min(a,b);
  assert(Math.exp(-Math.abs(raw(10000)-1)*3000)>.7,'documented old leak');assert(Math.exp(-rel(10000,1e7)*8)<1e-3);
 });
+// Shock cells were a fixed 2.4-6.4 m whatever the nozzle, still drawn in vacuum, and
+// over-expanded sea-level jets never necked. Keep the pressure-driven structure.
+test('exhaust shock cells scale with the jet and need ambient air; over-expanded jets neck',async()=>{
+ const src=fs.readFileSync(new URL('../dist/exhaust.js',import.meta.url),'utf8');
+ assert.match(src,/cellLength=clamp\(1\.22\*2\.\*nozzleRadius\*matched\*sqrt\(max\(\.25,exitMach\*exitMach-1\.\)\)/);
+ assert.match(src,/neck=pressureRatio<1\.\?mix\(1\.,matched/);assert.match(src,/smoothstep\(\.02,\.25,ambient\)/);
+ const {code,fields}=load('exhaust');for(const n of ['exitMach','ambient'])assert(fields.some(f=>f.name===n),n);assert.match(code,/uniforms\.ambient/);
+ const {engineState}=await import('../dist/engine.js');const {FLEET}=await import('../dist/fleet-data.js');
+ const e=engineState(FLEET[0].stages?.[0]?.engine??FLEET[0].engine,1,101325);assert(Number.isFinite(e.exitMach)&&e.exitMach>1,'engine state supplies exit Mach');
+});
