@@ -12,7 +12,7 @@ const LEVELS=[
  {longEdge:1440,volumeScale:.65,steps:72,reflectionEvery:2,reflectionScale:.35}
 ];
 export class PixelBudget{
- constructor(){this.fps=30;this.level=6;Object.assign(this,LEVELS[this.level]);this.lastChange=0;this.slow=0;this.fast=0;this.averageMs=0;this.lastFrameMs=0;this.samples=[];this.p90Ms=0;this.p95Ms=0;}
+ constructor(){this.fps=30;this.level=6;Object.assign(this,LEVELS[this.level]);this.lastChange=0;this.slow=0;this.fast=0;this.averageMs=0;this.lastFrameMs=0;this.samples=[];this.p90Ms=0;this.p95Ms=0;this.history=[];}
  size(cssWidth,cssHeight,dpr=1){const ratio=Math.min(dpr,2,this.longEdge/Math.max(cssWidth,cssHeight));return {ratio,width:Math.max(1,Math.round(cssWidth*ratio)),height:Math.max(1,Math.round(cssHeight*ratio))};}
  // Measure CPU frame work through GPU queue completion, excluding the frame cap's idle time.
  // This is completion latency, not a hardware timestamp query or presentation measurement.
@@ -29,6 +29,7 @@ export class PixelBudget{
   // Restore detail slowly so occasional fast frames cannot cause quality oscillation.
   if(this.fast>=300&&now-this.lastChange>=10000)next=Math.min(LEVELS.length-1,this.level+1);
   if(next===this.level)return false;
+  this.history.push({time:now,from:this.level,to:next,reason:next<this.level?'slow':'fast',averageMs:this.averageMs,p90Ms:this.p90Ms,p95Ms:this.p95Ms});if(this.history.length>256)this.history.shift();
   this.level=next;Object.assign(this,LEVELS[next]);this.lastChange=now;this.fast=0;this.slow=0;return true;
  }
 }
