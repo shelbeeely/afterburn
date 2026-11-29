@@ -11,3 +11,10 @@ test('the world has no water or reflection and no sunken basins where the water 
  for(const f of fs.readdirSync(new URL('../dist/',import.meta.url)).filter(f=>f.endsWith('.js')))assert.doesNotMatch(fs.readFileSync(new URL('../dist/'+f,import.meta.url),'utf8'),/planar-reflection|PlanarReflection/,f);
  assert.doesNotMatch(fs.readFileSync(new URL('../dist/gpu/final.wgsl',import.meta.url),'utf8'),/planarReflection/);
 });
+// The pad shadow map (a +-150 m frustum) was redrawn every frame for the whole flight,
+// re-rendering the scene into it long after the vehicle had left.
+test('sun shadow redraws only while the pad frustum can change, plus one clearing redraw',()=>{
+ const src=fs.readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
+ assert.match(src,/const shadowLive=running&&flight\.phase!=='loading'&&\(flight\.height<600\|\|!!flight\.failure\);if\(shadowLive\|\|shadowWasLive\)sun\.shadow\.needsUpdate=true;shadowWasLive=shadowLive;/);
+ assert.doesNotMatch(src,/if\(running&&flight\.phase!=='loading'\)sun\.shadow\.needsUpdate=true;/);
+});
