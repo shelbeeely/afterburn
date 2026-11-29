@@ -1,0 +1,39 @@
+# Afterburn: Codex web handoff
+
+## Baseline
+Exported from the live Afterburn Site on November 28, 2026. Runtime baseline commit: `7cada8e5c5265a16942289f67c1b96f98418a989`.
+Live publication: https://afterburn-cinema.shelbeely.chatgpt.site
+
+This repository contains the runnable static application, tests, vendored Three.js, WGSL shaders, texture/volume data, authoring assets and bake scripts. No separate backend or database is required to run the simulator. This document transfers development context; it is not an automatic import of the chat conversation.
+
+## Setup
+Use a current Node.js environment (Node 22 or newer is a reasonable baseline), npm and Python 3. Run `bash .codex/setup.sh` to install development dependencies. Runtime Three.js is already vendored.
+
+Run `python3 -m http.server 8000 --directory dist` and open the preview over localhost or an HTTPS preview. WebGPU requires an available compatible adapter and a secure browser context. Serving plain HTTP from a remote IP is insufficient.
+
+`npm test` runs the CPU/source/asset suite. The last release passed 73 tests. `npm run validate:webgpu` checks native Dawn pipeline creation using its null backend. Native raster tests require a functional Vulkan adapter; software Vulkan can check images, but its timings do not represent a Pixel 10.
+
+## Current behavior and limits
+Launches randomize the vehicle and weather and progress through temperature-dependent loading, ignition, flight and staging. The fleet includes Falcon-style rockets, Saturn V, SLS and Shuttle variants. Model fidelity varies: Falcon 9 has authored levels of detail and textured hardware, Shuttle can load the included NASA geometry, and some other vehicles remain procedural.
+
+The latest change replaced the failure renderer's whole-stage detachment/hiding path. Pressure and thermal weakening accumulate reduced-order shell damage. Local panels cut from the actual rocket mesh open first. A connected upper assembly falls only when its load path fails, while surviving lower structure stays attached to intact mounts. Cryogenic proof-test failure deforms a local shell band and releases cold vapor. Propulsion is latched off throughout failure.
+
+The structural model is approximate: wall thickness, strengths and fault ramps are illustrative, upper vent reaction partly authored, and ground contact is simple. There is no validated structural solver or resolved debris/gantry contact. The combustion bank is an offline Blender Mantaflow fluid solve with real-time WebGPU volumetric playback; it is not a live browser combustion simulation. Visual parity with the supplied reference photography and sustained physical-device 30 FPS have not been demonstrated.
+
+## Immediate priorities
+1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
+2. Improve cloud stability and volumetric self-shadow/detail while preventing layered edges, flicker, hard ray bounds and depth leaks. Check moving cameras as well as still frames.
+3. Preserve reliable exhaust from every active nozzle and plausible pressure-driven plume expansion. Test ignition, ascent, cutoff, staging and failure, including cold cases with zero fire.
+4. Improve flame/smoke appearance: finer fluid structure and temporal interpolation, local hot cores, orange reaction regions, dark smoke and consistent lighting. Compare video sequences; threshold pixel checks alone are insufficient.
+5. Refine joint separation and structural aftermath without reconnecting dropped stages or turning faults into normal staging. Improve local deformation, open edges, component load paths and contact where it matters visually.
+6. Refine temperature-dependent propellant density, conditioning, loading and engine behavior using documented inputs and clearly stated approximation boundaries.
+
+## Performance and test guidance
+The existing adaptive pixel budget, bounded volume passes, cached fluid data, LODs, preparation behind the fade and optional diagnostics provide a starting point. Preserve geometry/physics correctness when tuning shaders. Prefer reducing volumetric work selectively, reusing stable lighting and avoiding unnecessary reflections before sacrificing rocket or plume readability. No current per-pass budget is a measured physical-device result.
+
+Relevant commands: `npm run validate:clouds`, `validate:exhaust`, `validate:cinema`, `validate:failure`, `validate:falcon`, `validate:diagnostics`. Read the scripts before invoking hardware-specific checks. `AFTERBURN_FAILURE_PROFILE` selects a loading failure for the failure raster fixture. `AFTERBURN_FRAME_OUTPUT` saves 480 × 720 RGBA images for inspection. Bake scripts require Blender and Python dependencies beyond the ordinary runtime setup; existing banks are committed, so rebaking is not required to launch.
+
+## Hosting and GitHub
+The Site remains live independently of this migration. Its Site source remote is not a GitHub repository and contains no Codex GitHub authorization. GitHub publication requires the chosen destination account/repository. Keep the destination private unless Shelbee asks otherwise. Never copy source-access tokens into Git, handoff notes, workflow files or URLs.
+
+In Codex web, connect the chosen GitHub repository and create/select an environment for it. Use `bash .codex/setup.sh` as the setup command. Start with: "Read AGENTS.md and CODEX_HANDOFF.md. Inspect the current simulator, run npm test, and report the highest-impact remaining realism and Pixel 10 performance issues before implementing the next focused fix."

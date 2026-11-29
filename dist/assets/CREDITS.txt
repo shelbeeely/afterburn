@@ -1,0 +1,11 @@
+NASA Space Shuttle (A)
+Source: NASA / Michael D. Carbajal
+https://science.nasa.gov/3d-resources/space-shuttle-a/
+Original asset:
+https://assets.science.nasa.gov/content/dam/science/cds/3d/resources/model/space-shuttle-%28a%29/Space%20Shuttle%20%28A%29.glb
+
+Derived locally: Draco decompression, coordinate-axis conversion, scaling to a 56 m launch stack, separation of major tank / booster / orbiter components, and replacement display materials. The four .bin.gz files store positions and triangle indices; they do not require a runtime Draco decoder. Discovery and Atlantis share this generic NASA Shuttle geometry, with different labels. They are not orbiter-specific scans.
+
+NASA is the source of the Shuttle geometry only. The simulator's visual materials, launch physics and vehicle profiles are independently authored approximations. No affiliation or endorsement is implied.
+
+Falcon 9 cinematic representation: independently authored for Afterburn with Blender 4.3.2. Original generated geometry and PBR maps; no third-party mesh or logo artwork. Public configuration reference: https://www.spacex.com/assets/media/falcon-users-guide-2025-05-09.pdf . Illustrative details, not CAD or certified engineering data.

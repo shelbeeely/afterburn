@@ -1,0 +1,21 @@
+{
+  "name": "afterburn-cinematic-launch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build:wgsl": "node scripts/build-wgsl.mjs",
+    "validate:webgpu": "node tests/webgpu.validation.mjs",
+    "validate:pixels": "node tests/webgpu.pixels.mjs",
+    "validate:exhaust": "node tests/webgpu.exhaust-frame.mjs",
+    "validate:clouds": "node tests/webgpu.cloud-frame.mjs",
+    "validate:cinema": "node tests/webgpu.cinema-frame.mjs",
+    "build:falcon-textures": "python scripts/bake-falcon-textures.py",
+    "validate:falcon": "node tests/webgpu.falcon-model.mjs",
+    "validate:failure": "node tests/webgpu.failure-frame.mjs",
+    "validate:diagnostics": "node tests/webgpu.diagnostics.mjs"
+  },
+  "devDependencies": {
+    "webgpu": "0.6.2"
+  }
+}

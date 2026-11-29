@@ -1,0 +1,123 @@
+{
+  "size": 80,
+  "frames": 12,
+  "layout": [
+    2,
+    3,
+    2
+  ],
+  "channels": [
+    "smoke-and-flame-extinction",
+    "flame",
+    "positive-heat-divided-by-3",
+    "fuel-divided-by-1.8"
+  ],
+  "seconds": 9,
+  "source": "Blender 4.3.2 Mantaflow gas combustion + wavelet turbulence",
+  "solverResolution": 80,
+  "noiseResolution": 160,
+  "sourceFrames": [
+    3,
+    6,
+    10,
+    14,
+    19,
+    25,
+    32,
+    40,
+    52,
+    66,
+    81,
+    96
+  ],
+  "solverFPS": 24,
+  "simulationSeconds": 4,
+  "domainSize": [
+    16,
+    16,
+    16
+  ],
+  "buoyancy": {
+    "density": 0.025,
+    "heat": 0.025
+  },
+  "vorticity": 0.2,
+  "flameVorticity": 0.6,
+  "burningRate": 1.1,
+  "heatUnits": "Mantaflow nondimensional; not calibrated kelvin",
+  "sha256": "f7612fd1d083259654a690d8c2c429c268e728dd6facf51c59da59e64f22a7c0",
+  "statistics": [
+    {
+      "frame": 3,
+      "density": 3250.213623046875,
+      "flame": 3153.42578125,
+      "heatMax": 2.9349191188812256
+    },
+    {
+      "frame": 6,
+      "density": 3652.927734375,
+      "flame": 3250.2041015625,
+      "heatMax": 2.9350366592407227
+    },
+    {
+      "frame": 10,
+      "density": 4488.548828125,
+      "flame": 3603.1171875,
+      "heatMax": 2.9718868732452393
+    },
+    {
+      "frame": 14,
+      "density": 5291.7138671875,
+      "flame": 4332.4775390625,
+      "heatMax": 2.9885263442993164
+    },
+    {
+      "frame": 19,
+      "density": 8231.7451171875,
+      "flame": 5420.3544921875,
+      "heatMax": 2.9890847206115723
+    },
+    {
+      "frame": 25,
+      "density": 12431.169921875,
+      "flame": 5714.00732421875,
+      "heatMax": 2.9880833625793457
+    },
+    {
+      "frame": 32,
+      "density": 16861.4765625,
+      "flame": 3645.3037109375,
+      "heatMax": 2.988797664642334
+    },
+    {
+      "frame": 40,
+      "density": 21197.671875,
+      "flame": 0.17446386814117432,
+      "heatMax": 1.3314610719680786
+    },
+    {
+      "frame": 52,
+      "density": 27838.96484375,
+      "flame": 0.0,
+      "heatMax": 1.0810155868530273
+    },
+    {
+      "frame": 66,
+      "density": 32221.771484375,
+      "flame": 0.0,
+      "heatMax": 0.9289265275001526
+    },
+    {
+      "frame": 81,
+      "density": 33952.2265625,
+      "flame": 0.0,
+      "heatMax": 0.7862622141838074
+    },
+    {
+      "frame": 96,
+      "density": 33527.078125,
+      "flame": 0.0,
+      "heatMax": 0.6725454330444336
+    }
+  ]
+}

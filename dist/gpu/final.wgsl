@@ -1,0 +1,41 @@
+struct Frame { inverseProjection:mat4x4f,cameraWorld:mat4x4f,eyeTime:vec4f,sunDirExposure:vec4f,sunColorHigh:vec4f,top:vec4f,horizon:vec4f,viewport:vec4f,steam:vec4f,reflectionProjection:mat4x4f,reflectionMode:vec4f,failureOrigin:vec4f };
+@group(0) @binding(0) var<uniform> u:Frame;
+@group(0) @binding(1) var scene:texture_2d<f32>;
+@group(0) @binding(2) var volumes:texture_2d<f32>;
+@group(0) @binding(3) var depth:texture_depth_2d;
+@group(0) @binding(4) var linearSampler:sampler;
+@group(0) @binding(5) var exhaustLayer:texture_2d<f32>;
+@group(0) @binding(6) var cloudDensity:texture_3d<f32>;
+@group(0) @binding(7) var smokeDensity:texture_3d<f32>;
+@group(0) @binding(8) var detailVolume:texture_3d<f32>;
+@group(0) @binding(9) var detailSampler:sampler;
+@group(0) @binding(10) var mediumSampler:sampler;
+@group(0) @binding(11) var bloomPyramid:texture_2d<f32>;
+@group(0) @binding(12) var planarReflection:texture_2d<f32>;
+@group(0) @binding(13) var failureLayer:texture_2d<f32>;
+struct V{@builtin(position) p:vec4f,@location(0) uv:vec2f};
+@vertex fn vs(@builtin(vertex_index) i:u32)->V{var a=array<vec2f,3>(vec2f(-1.,-1.),vec2f(3.,-1.),vec2f(-1.,3.));var o:V;o.p=vec4f(a[i],0.,1.);o.uv=vec2f(a[i].x*.5+.5,.5-a[i].y*.5);return o;}
+fn sky(ray:vec3f)->vec3f{let elevation=max(0.,ray.y);var c=mix(u.horizon.rgb,u.top.rgb,pow(elevation,.3));let s=max(0.,dot(ray,u.sunDirExposure.xyz));c+=u.sunColorHigh.rgb*(pow(s,12.)*.16+pow(s,1200.)*3.+pow(s,100.)*.18);return mix(c,u.top.rgb*.22,u.sunColorHigh.w*.8);}
+fn flow(p:vec3f,scale:f32)->vec3f{return (p-vec3f(u.top.w,0.,u.top.w*.2)*u.eyeTime.w)*scale+vec3f(u.horizon.w*.13,u.horizon.w*.071,u.horizon.w*.21);}
+fn bankUV(uv:vec3f,frame:f32)->vec3f{let f=floor(frame);let tile=vec3f(f-2.*floor(f/2.),floor(f/2.)-3.*floor(f/6.),floor(f/6.));let size=vec3f(textureDimensions(smokeDensity))/vec3f(2.,3.,2.);return (clamp(uv,.5/size,vec3f(1.)-.5/size)+tile)/vec3f(2.,3.,2.);}
+fn steamAt(uv:vec3f)->f32{if(u.steam.y<1.5){return textureSampleLevel(smokeDensity,mediumSampler,uv,0.).r;}let f=min(u.steam.x,u.steam.y-1.);return mix(textureSampleLevel(smokeDensity,mediumSampler,bankUV(uv,f),0.).r,textureSampleLevel(smokeDensity,mediumSampler,bankUV(uv,min(floor(f)+1.,u.steam.y-1.)),0.).r,fract(f));}
+fn cloudOpticalDensity(p:vec3f)->f32{var density=0.;if(p.y>100.&&p.y<4500.){let warp=textureSampleLevel(detailVolume,detailSampler,flow(p,.00065),2.).rgb-.5;let uv=vec3f(p.x/16000.+.5,p.y/4500.,p.z/16000.+.5)+warp*vec3f(.012,.025,.012);let base=textureSampleLevel(cloudDensity,mediumSampler,uv,0.).r;let detail=textureSampleLevel(detailVolume,detailSampler,flow(p,.003),2.);let fine=textureSampleLevel(detailVolume,detailSampler,flow(p,.012),3.).b;let erosion=(1.-mix(detail.g,detail.r,.35))*.14+(1.-fine)*.035;density+=max(0.,base-erosion*(1.-base))*2.4*.012*(1.-smoothstep(24000.,60000.,length(p-u.eyeTime.xyz)));}
+return density;}
+fn steamOpticalDensity(p:vec3f)->f32{var density=0.;let drift=u.steam.w;let uv=(p-vec3f(drift,0.,drift*.2)-vec3f(-200.,0.,-200.))/vec3f(400.,150.,400.);if(u.steam.z>.001&&all(uv>=vec3f(0.))&&all(uv<=vec3f(1.))){let warp=textureSampleLevel(detailVolume,detailSampler,flow(p,.008),1.).rgb-.5;let base=max(0.,(steamAt(uv+warp*vec3f(.018,.045,.018))-.06)/.94);let detail=textureSampleLevel(detailVolume,detailSampler,flow(p+vec3f(0.,-u.eyeTime.w*1.6,0.),.028),2.);let fine=textureSampleLevel(detailVolume,detailSampler,flow(p+vec3f(0.,-u.eyeTime.w*2.,0.),.0644),3.).r;let erosion=(1.-detail.g)*.43+(1.-fine)*.09;let edge=smoothstep(0.,.025,uv.x)*smoothstep(0.,.025,uv.z)*smoothstep(0.,.015,uv.y)*(1.-smoothstep(.9,1.,uv.y));density+=max(0.,base-erosion*(1.-min(.8,base)*.55))*edge*mix(.8,1.12,detail.g)*u.steam.z*.14;}return density;}
+// Integrate the actual medium intervals. Uniform samples over a long camera
+// ray can entirely skip a shallow steam layer in front of a distant engine.
+fn mediumRange(ray:vec3f,lo:vec3f,hi:vec3f,distance:f32)->vec2f{
+ let epsilon=select(vec3f(.00001),vec3f(-.00001),ray<vec3f(0.));let safe=select(epsilon,ray,abs(ray)>vec3f(.00001));
+ let a=(lo-u.eyeTime.xyz)/safe;let b=(hi-u.eyeTime.xyz)/safe;
+ let n=min(a,b);let f=max(a,b);
+ return vec2f(max(0.,max(n.x,max(n.y,n.z))),min(distance,min(f.x,min(f.y,f.z))));
+}
+fn foregroundTransmittance(ray:vec3f,distance:f32)->f32{
+ let length=min(max(0.,distance),60000.);var optical=0.;
+ let cloud=mediumRange(ray,vec3f(-80000.,100.,-80000.),vec3f(80000.,4500.,80000.),length);
+ if(cloud.y>cloud.x){let step=(cloud.y-cloud.x)/24.;for(var i=0;i<24;i++){optical+=cloudOpticalDensity(u.eyeTime.xyz+ray*(cloud.x+(f32(i)+.5)*step))*step;if(optical>7.){return 0.;}}}
+ if(u.steam.z>.001){let drift=vec3f(u.steam.w,0.,u.steam.w*.2);let steam=mediumRange(ray,vec3f(-200.,0.,-200.)+drift,vec3f(200.,150.,200.)+drift,length);
+ if(steam.y>steam.x){let step=(steam.y-steam.x)/12.;for(var i=0;i<12;i++){optical+=steamOpticalDensity(u.eyeTime.xyz+ray*(steam.x+(f32(i)+.5)*step))*step;if(optical>7.){return 0.;}}}}
+ return exp(-optical);
+}
+@fragment fn fs(v:V)->@location(0) vec4f{let dims=vec2i(textureDimensions(depth));let xy=clamp(vec2i(v.uv*vec2f(dims)),vec2i(0),dims-vec2i(1));let center=textureLoad(depth,xy,0);let q=u.inverseProjection*vec4f(v.uv.x*2.-1.,1.-v.uv.y*2.,1.,1.);let ray=normalize((u.cameraWorld*vec4f(normalize(q.xyz/q.w),0.)).xyz);var col=textureSampleLevel(scene,linearSampler,v.uv,0.).rgb;if(center>.999999){col+=sky(ray);}if(center<.999999&&u.reflectionMode.x>.5){let surface=u.inverseProjection*vec4f(v.uv.x*2.-1.,1.-v.uv.y*2.,center,1.);let world=(u.cameraWorld*vec4f(surface.xyz/surface.w,1.)).xyz;let pond=abs(world.x)<555.&&world.z>145.&&world.z<1055.;if(world.y> -3.&&world.y< -.15&&(pond||world.x>850.)){let ripple=vec2f(sin(world.x*.18+u.eyeTime.w*.8)*.06+sin(world.z*.55-u.eyeTime.w)*.025,cos(world.z*.21-u.eyeTime.w*.7)*.06);let normal=normalize(vec3f(ripple.x,1.,ripple.y));let nv=max(0.,dot(normal,normalize(u.eyeTime.xyz-world)));let fresnel=.02+.98*pow(1.-nv,5.);let projection=u.reflectionProjection*vec4f(world,1.);let uv=vec2f(.5+projection.x/projection.w*.5,.5-projection.y/projection.w*.5)+ripple*.025;if(all(uv>vec2f(0.))&&all(uv<vec2f(1.))){col=mix(col,textureSampleLevel(planarReflection,linearSampler,uv,0.).rgb,fresnel*.9);}}}let vd=vec2i(textureDimensions(volumes));let grid=v.uv*vec2f(vd)-.5;let base=vec2i(floor(grid));let fraction=fract(grid);var sum=vec4f(0.);var weights=0.;for(var y=0;y<2;y++){for(var x=0;x<2;x++){let coord=clamp(base+vec2i(x,y),vec2i(0),vd-vec2i(1));let uv=(vec2f(coord)+.5)/vec2f(vd);let neighbor=textureLoad(depth,clamp(vec2i(uv*vec2f(dims)),vec2i(0),dims-vec2i(1)),0);let w=select(1.-fraction.x,fraction.x,x==1)*select(1.-fraction.y,fraction.y,y==1)*max(.001,exp(-abs(neighbor-center)*3000.));sum+=textureLoad(volumes,coord,0)*w;weights+=w;}}let volume=sum/max(weights,.001);col=col*volume.a+volume.rgb;let blast=textureSampleLevel(failureLayer,linearSampler,v.uv,0.);if(u.failureOrigin.w>1.&&blast.a<.9999){let attenuation=foregroundTransmittance(ray,length(u.failureOrigin.xyz-u.eyeTime.xyz));col=col*mix(1.,blast.a,attenuation)+blast.rgb*attenuation;}let fx=textureSampleLevel(exhaustLayer,linearSampler,v.uv,0.);if(max(fx.r,max(fx.g,fx.b))>.0001){col+=fx.rgb*foregroundTransmittance(ray,fx.a);}if(u.reflectionMode.y>.5){return vec4f(col,1.);}var bloom=vec3f(0.);for(var i=0;i<4;i++){let angle=f32(i)*1.570796;let sampleUV=v.uv+vec2f(cos(angle),sin(angle))*2./vec2f(dims);bloom+=max(vec3f(0.),textureSampleLevel(scene,linearSampler,sampleUV,0.).rgb-vec3f(1.))*.035;let glow=textureSampleLevel(exhaustLayer,linearSampler,sampleUV,0.);if(max(glow.r,max(glow.g,glow.b))>1.){bloom+=max(vec3f(0.),glow.rgb-vec3f(1.))*foregroundTransmittance(ray,glow.a)*.045;}}for(var level=0;level<4;level++){let glow=textureSampleLevel(bloomPyramid,linearSampler,v.uv,f32(level));if(max(glow.r,max(glow.g,glow.b))>.001){bloom+=glow.rgb*foregroundTransmittance(ray,glow.a)*(.06+f32(level)*.035);}}col+=bloom*select(1.,.18,u.failureOrigin.w>1.);col*=u.sunDirExposure.w*(1.-.12*pow(length(v.uv-.5)*1.3,2.));col=clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),vec3f(0.),vec3f(1.));return vec4f(pow(col,vec3f(1./2.2)),1.);}
