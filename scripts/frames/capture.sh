@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Render every raster validator with frame output into one folder, then convert to PNG.
+# Usage: npm run frames -- <outdir>   (needs a Vulkan adapter, e.g. lavapipe; see CLAUDE.md)
+# Optional: AFTERBURN_TIMES="2.5 12" and AFTERBURN_VEHICLES="falcon9 shuttle-discovery".
+set -u
+cd "$(dirname "$0")/../.."
+out=${1:?usage: capture.sh <outdir>}; mkdir -p "$out"; status=0
+run(){ local name=$1; shift; if ! env "$@" >"$out/$name.log" 2>&1; then echo "FAIL $name (see $out/$name.log)"; status=1; fi; }
+for v in ${AFTERBURN_VEHICLES:-falcon9 shuttle-discovery}; do for t in ${AFTERBURN_TIMES:-2.5 12}; do
+  run "cinema-$v-$t" AFTERBURN_VEHICLE=$v AFTERBURN_TIME=$t AFTERBURN_FRAME_OUTPUT="$out/cinema-$v-$t" npm run validate:cinema
+done; done
+run clouds AFTERBURN_FRAME_OUTPUT="$out/clouds" npm run validate:clouds
+run exhaust AFTERBURN_FRAME_OUTPUT="$out/exhaust" npm run validate:exhaust
+run exhaust-pad AFTERBURN_PAD_FRAME=1 AFTERBURN_FRAME_OUTPUT="$out/exhaust-pad" npm run validate:exhaust
+run pixels npm run validate:pixels
+for p in pressurization propellant-leak cryo-collapse; do
+  run "failure-$p" AFTERBURN_FAILURE_PROFILE=$p AFTERBURN_FRAME_OUTPUT="$out/failure-$p" npm run validate:failure
+done
+python3 scripts/frames/topng.py "$out" >/dev/null
+echo "Frames in $out (PNG next to each .rgba). Compare with: python3 scripts/frames/sheet.py out.png a.png b.png ..."
+exit $status

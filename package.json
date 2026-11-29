@@ -13,7 +13,8 @@
     "build:falcon-textures": "python scripts/bake-falcon-textures.py",
     "validate:falcon": "node tests/webgpu.falcon-model.mjs",
     "validate:failure": "node tests/webgpu.failure-frame.mjs",
-    "validate:diagnostics": "node tests/webgpu.diagnostics.mjs"
+    "validate:diagnostics": "node tests/webgpu.diagnostics.mjs",
+    "frames": "bash scripts/frames/capture.sh"
   },
   "devDependencies": {
     "webgpu": "0.6.2"
