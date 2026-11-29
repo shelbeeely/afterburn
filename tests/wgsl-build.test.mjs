@@ -50,3 +50,11 @@ test('exhaust shock cells scale with the jet and need ambient air; over-expanded
  const {engineState}=await import('../dist/engine.js');const {FLEET}=await import('../dist/fleet-data.js');
  const e=engineState(FLEET[0].stages?.[0]?.engine??FLEET[0].engine,1,101325);assert(Number.isFinite(e.exitMach)&&e.exitMach>1,'engine state supplies exit Mach');
 });
+// The failure bake has axis-aligned wavelet-turbulence streaks and late smoke fills its solver
+// box; sampled directly they rendered as straight horizontal/vertical spikes and flat box sides.
+test('failure fluid lookups are noise-warped and eroded near the solver walls',()=>{
+ const f=fs.readFileSync(new URL('../dist/gpu/failure.wgsl',import.meta.url),'utf8');
+ assert.match(f,/@binding\(4\) var detail:texture_3d<f32>;/);assert.match(f,/let warped=uv\+\(n\.rgb-\.5\)\*\.05;/);
+ assert.match(f,/bankUV\(warped,frame\)/);assert.match(f,/bankUV\(warped,min\(11\.,floor\(frame\)\+1\.\)\)/);assert.doesNotMatch(f,/smoothstep\(0\.,\.08,/);
+ const p=fs.readFileSync(new URL('../dist/webgpu-pipeline.js',import.meta.url),'utf8');assert.match(p,/\{binding:4,resource:this\.texture3D\(u\.detailVolume\.value\)\},\{binding:5,resource:this\.sampler\}/);
+});

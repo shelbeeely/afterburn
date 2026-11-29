@@ -4,6 +4,8 @@ struct Frame{inverseProjection:mat4x4f,cameraWorld:mat4x4f,eyeAge:vec4f,originRa
 @group(0) @binding(1) var density:texture_3d<f32>;
 @group(0) @binding(2) var linearSampler:sampler;
 @group(0) @binding(3) var depth:texture_depth_2d;
+@group(0) @binding(4) var detail:texture_3d<f32>;
+@group(0) @binding(5) var repeatSampler:sampler;
 struct V{@builtin(position) p:vec4f,@location(0) uv:vec2f};
 @vertex fn vs(@builtin(vertex_index) i:u32)->V{var a=array<vec2f,3>(vec2f(-1.,-1.),vec2f(3.,-1.),vec2f(-1.,3.));var o:V;o.p=vec4f(a[i],0.,1.);o.uv=vec2f(a[i].x*.5+.5,.5-a[i].y*.5);return o;}
 // Twelve true Mantaflow states in a 2 x 3 x 2 atlas. Clamp within each
@@ -24,9 +26,17 @@ fn frameIndex(frame:f32)->f32{
 fn field(uv:vec3f,clockFrame:f32)->vec3f{
  if(any(abs(uv-.5)>vec3f(.5))||textureDimensions(density).x==1u){return vec3f(0.);}
  let frame=frameIndex(clockFrame);
- let boundary=smoothstep(0.,.08,min(min(min(uv.x,uv.y),uv.z),min(min(1.-uv.x,1.-uv.y),1.-uv.z)));
- return boundary*mix(textureSampleLevel(density,linearSampler,bankUV(uv,frame),0.).rgb,
- textureSampleLevel(density,linearSampler,bankUV(uv,min(11.,floor(frame)+1.)),0.).rgb,fract(frame));
+ // One tileable 3D detail-noise fetch (the texture the cloud/steam march uses) does two jobs:
+ // - warps the lookup by ~2 voxels, curling the bake's axis-aligned wavelet-turbulence streaks
+ //   (a solver grid artifact visible as straight horizontal/vertical spikes) into filaments;
+ // - erodes a wide boundary band, because late smoke fills the solver box and an 8% linear
+ //   fade left flat box sides and tops.
+ let n=textureSampleLevel(detail,repeatSampler,uv*4.+vec3f(0.,-clockFrame*.02,0.),0.);
+ let warped=uv+(n.rgb-.5)*.05;
+ let wall=min(min(min(uv.x,uv.y),uv.z),min(min(1.-uv.x,1.-uv.y),1.-uv.z));
+ let boundary=smoothstep(0.,.24,wall+(n.a-.5)*.2);
+ return boundary*mix(textureSampleLevel(density,linearSampler,bankUV(warped,frame),0.).rgb,
+ textureSampleLevel(density,linearSampler,bankUV(warped,min(11.,floor(frame)+1.)),0.).rgb,fract(frame));
 }
 fn combine(a:vec3f,b:vec3f)->vec3f{
  let flame=a.g+b.g;return vec3f(a.r+b.r,flame,(a.b*a.g+b.b*b.g)/max(.00001,flame));
