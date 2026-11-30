@@ -20,6 +20,11 @@ The latest change replaced the failure renderer's whole-stage detachment/hiding 
 
 The structural model is approximate: wall thickness, strengths and fault ramps are illustrative, upper vent reaction partly authored, and ground contact is simple. There is no validated structural solver or resolved debris/gantry contact. The combustion bank is an offline Blender Mantaflow fluid solve with real-time WebGPU volumetric playback; it is not a live browser combustion simulation. Visual parity with the supplied reference photography and sustained physical-device 30 FPS have not been demonstrated.
 
+## Full-mission simulation roadmap
+The project is moving to a full Falcon 9 mission simulation in nine phases (0-8): foundations, vehicle model, GNC to orbit, concurrent bodies and floating origin, ground operations, recovery, causal failures, presentation, analysis. Only Falcon 9 receives the full model; the other vehicles will leave random selection until upgraded.
+
+Phase 0 (landed): `dist/sim/` holds the double-precision core: `geo.js` (WGS84, ECEF/ECI/ENU, LC-39A frame, legacy pad-local mapping), `gravity.js` (point mass + J2), `rigid-body.js` (6-DOF RK4, quaternion attitude, Euler equations), `clock.js` (fixed 1/120 s step with pause, single-step, time scale and per-frame cap; `app.js` now uses it, exposed as `globalThis.afterburnClock`), `world.js` (all bodies advance every step), `recorder.js` (bounded 10 Hz telemetry with CSV/JSON export). `advanceFlight` is now a facade: it steps the legacy 2D pad-local model and records Earth-referenced telemetry for the active vehicle and each dropped body into `flight.telemetry`. The legacy model still produces the trajectory; the 6-DOF World takes over in Phases 1-2. `rngStreams(seed)` in `scenarios.js` provides independent named RNG streams for new consumers. Tests: `tests/sim-core.test.mjs`.
+
 ## Immediate priorities
 1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
 2. Improve cloud stability and volumetric self-shadow/detail while preventing layered edges, flicker, hard ray bounds and depth leaks. Check moving cameras as well as still frames.

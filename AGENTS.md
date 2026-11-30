@@ -13,6 +13,7 @@ Read CODEX_HANDOFF.md and README.md before changing code. Runtime files are serv
 - dist/failure-effects.js, failure-presentation.js, gpu/failure.wgsl: cached fluid fire/smoke, lighting and cinematic placement.
 - dist/cloud-field.js, pad-smoke.js, webgpu-pipeline.js, gpu/: atmosphere, smoke and native WebGPU rendering.
 - dist/pixel-budget.js, prewarm.js: adaptive quality and preparation behind the transition.
+- dist/sim/: Earth-referenced engineering core (WGS84/ECEF/ECI geodesy, J2 gravity, 6-DOF rigid bodies, fixed-step clock, world, telemetry recorder). dist/flight.js is the compatibility facade over it; renderers must not import dist/sim directly.
 - sources/ and scripts/: authoring assets, baking and shader tooling.
 
 ## Working rules

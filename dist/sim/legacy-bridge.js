@@ -1,0 +1,8 @@
+/* Bridge from the legacy pad-local flight state (dist/flight.js) to Earth-referenced telemetry.
+   Temporary: once the 6-DOF World drives flight, telemetry is sampled from World bodies directly. */
+import {padLocalToEcef,ecefToGeodetic,enuDirection,padLocalToEnu,PAD_FRAME,ecefToEciVelocity} from './geo.js';
+import {activePosition,activeVelocity,bodyOrigin} from '../staging.js';
+import {airAt} from '../flight.js';
+const DEG=180/Math.PI;
+function sample(s,position,velocity,extra){const ecef=padLocalToEcef(position),geo=ecefToGeodetic(ecef),vEcef=enuDirection(PAD_FRAME,padLocalToEnu(velocity)),inertial=ecefToEciVelocity(ecef,vEcef,0),air=airAt(Math.max(0,geo.height),s.temperature),wind=[s.wind*Math.cos(s.heading),0,s.wind*Math.sin(s.heading)],rel=Math.hypot(velocity[0]-wind[0],velocity[1],velocity[2]-wind[2]);return {latitude:geo.latitude*DEG,longitude:geo.longitude*DEG,altitude:geo.height,speed:Math.hypot(...velocity),inertialSpeed:Math.hypot(...inertial),verticalSpeed:velocity[1],downrange:Math.hypot(position[0],position[2]),qbar:.5*air.density*rel*rel,mach:rel/air.soundSpeed,...extra};}
+export function recordLegacy(recorder,s){if(!recorder||s.phase==='loading')return;recorder.record('vehicle',s.time,sample(s,activePosition(s),activeVelocity(s),{mass:s.mass,throttle:s.engine?.throttle??0,thrust:s.engine?.thrust??0,pitch:s.thrustAngle*DEG,attitudeError:0,propellant:s.propellant}));for(const b of s.dropped??[])recorder.record(b.id,s.time,sample(s,bodyOrigin(b,s.time),b.velocity,{mass:b.mass,throttle:0,thrust:0}));const seen=recorder.events.length;for(let i=seen;i<s.events.length;i++)recorder.event(s.events[i]);}
