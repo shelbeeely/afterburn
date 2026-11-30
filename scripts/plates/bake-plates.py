@@ -138,7 +138,24 @@ info=leaf.node_tree.nodes.new('ShaderNodeObjectInfo');var=leaf.node_tree.nodes.n
 var.color_ramp.elements[0].color=(.035,.06,.018,1);var.color_ramp.elements[1].color=(.12,.12,.045,1)
 leaf.node_tree.links.new(info.outputs['Random'],var.inputs['Fac']);leaf.node_tree.links.new(var.outputs['Color'],lb.inputs['Base Color'])
 shrub=bpy.data.objects.new('shrub-src',blade_mesh('shrub',90,1.1,.09,1.4));shrub.data.materials.append(leaf)
-grass=bpy.data.objects.new('grass-src',blade_mesh('grass',14,.45,.012,.25));grass.data.materials.append(leaf)
+# Grass blades take the satellite albedo under them (instance attribute 'sat_color', stored by the scatter),
+# with slight per-blade variation, so plate grass shares the live satellite ground's palette.
+grass_mat=bpy.data.materials.new('grass');grass_mat.use_nodes=True;gb=grass_mat.node_tree.nodes['Principled BSDF']
+gb.inputs['Roughness'].default_value=.85;gb.inputs['Specular IOR Level'].default_value=.25;gb.inputs['Subsurface Weight'].default_value=.12
+gattr=grass_mat.node_tree.nodes.new('ShaderNodeAttribute');gattr.attribute_type='INSTANCER';gattr.attribute_name='sat_color'
+ginfo=grass_mat.node_tree.nodes.new('ShaderNodeObjectInfo');gvar=grass_mat.node_tree.nodes.new('ShaderNodeMapRange');gvar.inputs['To Min'].default_value=1.9;gvar.inputs['To Max'].default_value=2.9  # x~2.4: the satellite albedo already includes canopy self-shadowing, which the 3D carpet adds again
+grass_mat.node_tree.links.new(ginfo.outputs['Random'],gvar.inputs['Value'])
+gmul=grass_mat.node_tree.nodes.new('ShaderNodeMix');gmul.data_type='RGBA';gmul.blend_type='MULTIPLY';gmul.inputs['Factor'].default_value=1
+# Sample the satellite tile at each blade instance's own location (Object Info, per instance in Cycles).
+gt=grass_mat.node_tree;gsep=gt.nodes.new('ShaderNodeSeparateXYZ');gt.links.new(ginfo.outputs['Location'],gsep.inputs[0])
+gu=gt.nodes.new('ShaderNodeMath');gu.operation='MULTIPLY_ADD';gu.inputs[1].default_value=1/10240;gu.inputs[2].default_value=.5;gt.links.new(gsep.outputs['X'],gu.inputs[0])
+gw=gt.nodes.new('ShaderNodeMath');gw.operation='MULTIPLY_ADD';gw.inputs[1].default_value=1/10240;gw.inputs[2].default_value=.5;gt.links.new(gsep.outputs['Y'],gw.inputs[0])
+guv=gt.nodes.new('ShaderNodeCombineXYZ');gt.links.new(gu.outputs[0],guv.inputs[0]);gt.links.new(gw.outputs[0],guv.inputs[1])
+gimgs=gt.nodes.new('ShaderNodeTexImage');gimgs.image=bpy.data.images.load(os.path.join(SAT,'near.webp'),check_existing=True);gimgs.extension='EXTEND';gt.links.new(guv.outputs[0],gimgs.inputs[0])
+gt.links.new(gimgs.outputs['Color'],gmul.inputs[6]);gv=grass_mat.node_tree.nodes.new('ShaderNodeCombineXYZ')
+for k in range(3):grass_mat.node_tree.links.new(gvar.outputs[0],gv.inputs[k])
+grass_mat.node_tree.links.new(gv.outputs[0],gmul.inputs[7]);grass_mat.node_tree.links.new(gmul.outputs[2],gb.inputs['Base Color'])
+grass=bpy.data.objects.new('grass-src',blade_mesh('grass',14,.45,.012,.25));grass.data.materials.append(grass_mat)
 coll=bpy.data.collections.new('veg-src');scene.collection.children.link(coll);coll.objects.link(shrub);coll.objects.link(grass);coll.hide_render=False
 for o in (shrub,grass):o.hide_render=True;o.location=(0,0,-1000)
 # Shrubs: the live scene's foliage cards (dist/foliage-cards.js), as the same 3D palmettos the card atlas
@@ -170,7 +187,7 @@ dist_cam=N.new('ShaderNodeVectorMath');dist_cam.operation='DISTANCE';dist_cam.in
 dist_cam.inputs[1].default_value[2]=0;flat=N.new('ShaderNodeVectorMath');flat.operation='MULTIPLY';flat.inputs[1].default_value=(1,1,0)
 lt=N.new('FunctionNodeCompare');lt.data_type='FLOAT';lt.operation='LESS_THAN';lt.inputs['B'].default_value=float(opt.get('grassRadius','260'))
 L.new(pos.outputs[0],flat.inputs[0]);L.new(flat.outputs[0],dist_cam.inputs[0]);L.new(dist_cam.outputs['Value'],lt.inputs['A'])
-dist=N.new('GeometryNodeDistributePointsOnFaces');dist.inputs['Density'].default_value=float(opt.get('grass','6'))
+dist=N.new('GeometryNodeDistributePointsOnFaces');dist.inputs['Density'].default_value=float(opt.get('grass','0'))  # off by default: plates show the satellite ground + palmettos like the live view (backlit 3D grass read near-black)
 # Grass only where the satellite tile shows vegetation: not water, not bright hardstand, gravel or roads.
 sat_img=bpy.data.images.load(os.path.join(SAT,'near.webp'),check_existing=True)
 sp=N.new('ShaderNodeSeparateXYZ');L.new(pos.outputs[0],sp.inputs[0])
@@ -188,7 +205,9 @@ inst=N.new('GeometryNodeInstanceOnPoints');oi=N.new('GeometryNodeObjectInfo');oi
 rot=N.new('FunctionNodeRandomValue');rot.data_type='FLOAT_VECTOR';rot.inputs['Max'].default_value=(0,0,6.28)
 scl=N.new('FunctionNodeRandomValue');scl.inputs['Min'].default_value=.6;scl.inputs['Max'].default_value=1.6
 join=N.new('GeometryNodeJoinGeometry')
-L.new(gi.outputs[0],dist.inputs['Mesh']);L.new(dist.outputs['Points'],inst.inputs['Points']);L.new(oi.outputs['Geometry'],inst.inputs['Instance'])
+L.new(gi.outputs[0],dist.inputs['Mesh']);store=N.new('GeometryNodeStoreNamedAttribute');store.data_type='FLOAT_COLOR';store.domain='POINT';store.inputs['Name'].default_value='sat_color'
+L.new(dist.outputs['Points'],store.inputs['Geometry']);L.new(store.outputs['Geometry'],inst.inputs['Points']);L.new(oi.outputs['Geometry'],inst.inputs['Instance'])
+L.new(gimg.outputs['Color'],store.inputs['Value'])  # satellite albedo under each grass point -> 'sat_color'
 L.new(rot.outputs['Value'],inst.inputs['Rotation']);L.new(scl.outputs[1],inst.inputs['Scale'])
 L.new(gi.outputs[0],join.inputs[0]);L.new(inst.outputs[0],join.inputs[0]);L.new(join.outputs[0],go.inputs[0])
 terrain.data.materials.append(leaf)
