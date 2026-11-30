@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.webgpu.js';
 import {positionWorld,mix,color,mx_fractal_noise_float,mx_noise_float,mx_worley_noise_float,bumpMap,cameraPosition,smoothstep,clamp,float,vec3,uniform,texture3D,exp,max,normalize} from './vendor/three.tsl.js';
 import {launchPad} from './launch-pad.js';
 import {loadGantry} from './pad-gantry.js';
+import {foliageCards} from './foliage-cards.js';
 import {concreteMaterial,paintedSteelMaterial,whitePaintMaterial,bareSteelMaterial,asphaltMaterial,claddingMaterial} from './pad-materials.js';
 function rngSeed(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 export function buildWorld(scene){
@@ -33,25 +34,30 @@ const terrainMaterial=new THREE.MeshStandardNodeMaterial({roughness:.95});terrai
  terrainMaterial.normalNode=bumpMap(clump.mul(scrub).mul(.9).add(fine.mul(.35)).add(mx_noise_float(P.mul(2.1),.25,0).mul(near)),.35);}const terrain=new THREE.Mesh(geo,terrainMaterial);const keep=[];for(let i=0;i<geo.index.count;i+=3){const ids=[geo.index.getX(i),geo.index.getX(i+1),geo.index.getX(i+2)];if(ids.every(j=>Math.abs(a.getX(j))<1400&&a.getZ(j)>-900&&a.getZ(j)<1900))continue;keep.push(...ids);}geo.setIndex(keep);const localGeo=new THREE.PlaneGeometry(3000,3000,256,256);localGeo.rotateX(-Math.PI/2);localGeo.translate(0,0,500);for(let i=0;i<localGeo.attributes.position.count;i++){const v=localGeo.attributes.position;v.setY(i,surface(v.getX(i),v.getZ(i)));}localGeo.computeVertexNormals();const patch=new THREE.Mesh(localGeo,terrainMaterial);patch.receiveShadow=true;scene.add(patch);terrain.receiveShadow=true;scene.add(terrain);
 // Low-detail far ground fills the horizon beyond the 18 km terrain; fog blends the seam.
 const farGround=new THREE.Mesh(new THREE.PlaneGeometry(160000,160000,1,1),terrainMaterial);farGround.rotation.x=-Math.PI/2;farGround.position.y=-6;scene.add(farGround);
+let cardsReady=Promise.resolve(false);
 /* Vegetation: instanced shrub clumps near the pad and a mangrove-like canopy belt toward the horizon,
    clustered by a patch field so scrub and open ground alternate. Low-poly jittered domes with colour
    and size variation; authored approximations, not scanned plants. */
 {const rv=rngSeed(457),patch=(x,z)=>Math.sin(x*.0061+Math.sin(z*.0043)*1.7)*Math.cos(z*.0057+x*.0011)+Math.sin(x*.021+z*.017)*.35;
  const dome=new THREE.IcosahedronGeometry(1,1),pos=dome.attributes.position;for(let i=0;i<pos.count;i++){const y=pos.getY(i),k=1+(rv()-.5)*.35;pos.setXYZ(i,pos.getX(i)*k,Math.max(-.15,y)*k,pos.getZ(i)*k);}dome.computeVertexNormals();
  const foliage=new THREE.MeshStandardNodeMaterial({roughness:.92,metalness:0});foliage.name="foliage";
- const place=(count,minR,maxR,size,height,threshold,palette,clear)=>{const mesh=new THREE.InstancedMesh(dome,foliage,count),m=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();let n=0,tries=0;
+ const cards=foliageCards();cardsReady=cards.ready;
+ const place=(count,minR,maxR,size,height,threshold,palette,clear,card=false)=>{const mesh=new THREE.InstancedMesh(card?cards.geometry:dome,card?cards.material:foliage,count),m=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color(),variant=new Float32Array(count);let n=0,tries=0;
   while(n<count&&tries<count*40){tries++;const a=rv()*Math.PI*2,r=minR+Math.sqrt(rv())*(maxR-minR),x=Math.cos(a)*r,z=Math.sin(a)*r;if(patch(x,z)<threshold||clear(x,z))continue;
-   const w=size*(.55+rv()*.9),h=w*height*(.7+rv()*.6);q.setFromAxisAngle(new THREE.Vector3(0,1,0),rv()*6.28);m.compose(new THREE.Vector3(x,surface(x,z)-h*.12,z),q,new THREE.Vector3(w,h,w*(.75+rv()*.5)));mesh.setMatrixAt(n,m);
-   c.setHex(palette[Math.floor(rv()*palette.length)]).multiplyScalar(.75+rv()*.45);mesh.setColorAt(n,c);n++;}
+   const w=size*(.55+rv()*.9),h=w*height*(.7+rv()*.6);q.setFromAxisAngle(new THREE.Vector3(0,1,0),rv()*6.28);
+   if(card){/* card atlas frames a 2.2 m square with the plant's base 18% up */const sc=w*1.5;m.compose(new THREE.Vector3(x,surface(x,z)-sc*cards.groundV,z),q,new THREE.Vector3(sc,sc*(.85+rv()*.3),sc));variant[n]=Math.floor(rv()*cards.variants);const k=.8+rv()*.4;c.setRGB(k*(.95+rv()*.1),k,k*(.9+rv()*.1));}
+   else{m.compose(new THREE.Vector3(x,surface(x,z)-h*.12,z),q,new THREE.Vector3(w,h,w*(.75+rv()*.5)));c.setHex(palette[Math.floor(rv()*palette.length)]).multiplyScalar(.75+rv()*.45);}
+   mesh.setMatrixAt(n,m);mesh.setColorAt(n,c);n++;}
+  if(card)mesh.geometry=cards.geometry.clone(),mesh.geometry.setAttribute('cardVariant',new THREE.InstancedBufferAttribute(variant,1));
   mesh.count=n;mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;};
  const padClear=(x,z)=>Math.abs(x)<90&&z>-120&&z<200||Math.abs(x+100)<26&&z>-200&&z<1600||Math.abs(z-45)<22&&x>-430&&x<-60||x>-260&&x<-120&&z>-140&&z<-40;
- place(4000,70,1300,3,.62,-.55,[0x1f2b17,0x2c3a20,0x3a4826,0x46502c,0x2f3a24],padClear);
+ place(12000,60,1300,3,.62,-.55,[0x1f2b17,0x2c3a20,0x3a4826,0x46502c,0x2f3a24],padClear,true);
  place(1400,2500,8500,9,.75,-.05,[0x223019,0x2c3a20,0x354326,0x2a3322],()=>false);}
 const concrete=concreteMaterial(),steel=paintedSteelMaterial(0x6d7276,{rust:.35,gloss:.5}),asphalt=asphaltMaterial(),cladding=claddingMaterial();
 function box(w,h,d,x,y,z,mat=concrete){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
 launchPad(scene,concrete,steel);box(20,1,1700,-100,1,680,asphalt);box(320,1,16,-250,1,45,asphalt);
 /* Launch tower: NASA LC-39 service structures (real geometry), loaded asynchronously. */
-const ready=loadGantry(scene).catch(error=>{console.warn(error.message);return null;});
+const ready=Promise.all([loadGantry(scene).catch(error=>{console.warn(error.message);return null;}),cardsReady]).then(([tower])=>tower);
 /* Propellant storage as at the real pads: insulated spheres on leg rings (LH2 ~20 m, LOX ~16 m), with a
    girth weld, equator walkway and ladder. */
 {const white=whitePaintMaterial(),bare=bareSteelMaterial();
