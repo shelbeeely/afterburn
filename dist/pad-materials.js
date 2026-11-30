@@ -11,7 +11,7 @@ const n3=(scale,octaves=3)=>mx_fractal_noise_float(P.mul(scale),octaves);
 // Poured concrete: 6 m slab joints on horizontal faces, weathering stains, exhaust soot that
 // concentrates around the flame trench, worn (smoother) traffic areas.
 export function concreteMaterial({soot=true}={}){
- const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.9});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.9});m.name='concrete';
  const tone=n3(.045,3),stain=n3(.32,3),fine=mx_noise_float(P.mul(3.1),.06,1);
  const jx=fract(P.x.div(6)),jz=fract(P.z.div(6));
  const joint=max(smoothstep(.985,.997,jx),smoothstep(.985,.997,jz));
@@ -27,7 +27,7 @@ export function concreteMaterial({soot=true}={}){
 // Painted structural steel: paint colour, roughness variation, rust streaks running downward and
 // light wear. Slightly metallic only where paint is worn through.
 export function paintedSteelMaterial(paint=0x5d6266,{rust=.5,gloss=.55}={}){
- const m=new THREE.MeshStandardNodeMaterial({metalness:.05,roughness:gloss});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:.05,roughness:gloss});m.name='painted-steel';
  const streak=mx_noise_float(vec3(P.x.mul(.9),P.y.mul(.07),P.z.mul(.9)),1,0),blot=n3(.35,3),macro=n3(.03,2),fine=mx_noise_float(P.mul(4.5),.06,1);
  const rusty=smoothstep(.2,.8,streak.add(blot.mul(.5))).mul(rust);
  /* Paint fades and chalks unevenly over large areas; exhaust soot and splash grime collect low down. */
@@ -44,7 +44,7 @@ export function paintedSteelMaterial(paint=0x5d6266,{rust=.5,gloss=.55}={}){
 // Bare/galvanized steel: fully metallic, brushed-direction roughness streaks; relies on the sky
 // environment map for reflections.
 export function bareSteelMaterial(tint=0xa4a7aa){
- const m=new THREE.MeshStandardNodeMaterial({metalness:1,roughness:.38});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:1,roughness:.38});m.name='bare-steel';
  const brushed=mx_noise_float(vec3(P.x.mul(.6),P.y.mul(14),P.z.mul(.6)),1,0),spot=n3(.9,2);
  m.colorNode=color(tint).mul(mx_noise_float(P.mul(2.5),.05,1));
  m.roughnessNode=clamp(float(.34).add(brushed.mul(.08)).add(smoothstep(.3,.8,spot).mul(.18)),.18,.7);
@@ -53,7 +53,7 @@ export function bareSteelMaterial(tint=0xa4a7aa){
 
 // Gloss white tank/vehicle paint with grime that collects toward the base.
 export function whitePaintMaterial(base=0xe6e5de){
- const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.32});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.32});m.name='white-paint';
  const grime=n3(.25,3),streak=mx_noise_float(vec3(P.x.mul(1.4),P.y.mul(.12),P.z.mul(1.4)),1,0);
  const low=smoothstep(8,1.5,P.y);
  m.colorNode=mix(color(base),color(0x8f8a7c),clamp(low.mul(.55).add(smoothstep(.45,.9,streak).mul(.25)).mul(smoothstep(-.4,.4,grime).add(.3)),0,.7));
@@ -63,21 +63,21 @@ export function whitePaintMaterial(base=0xe6e5de){
 
 // Rubber, hoses, cable jackets and sealants: dark and very rough.
 export function rubberMaterial(){
- const m=new THREE.MeshStandardNodeMaterial({color:0x17181a,metalness:0,roughness:.93});
+ const m=new THREE.MeshStandardNodeMaterial({color:0x17181a,metalness:0,roughness:.93});m.name='rubber';
  m.roughnessNode=float(.9).add(mx_noise_float(P.mul(8),.06,0));
  return m;
 }
 
 // Steel grating (platform floors): darker, rough galvanized metal.
 export function gratingMaterial(){
- const m=new THREE.MeshStandardNodeMaterial({metalness:.85,roughness:.62});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:.85,roughness:.62});m.name='grating';
  m.colorNode=color(0x6f7275).mul(mx_noise_float(P.mul(1.8),.12,1));
  return m;
 }
 
 // Asphalt service roads: dark binder with lighter aggregate speckle, oil staining and tyre polish.
 export function asphaltMaterial(){
- const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.88});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.88});m.name='asphalt';
  const agg=mx_noise_float(P.mul(9),1,0),stain=n3(.12,3);
  m.colorNode=mix(color(0x2f2f2e),color(0x4a4945),smoothstep(.25,.75,agg).mul(.6)).mul(float(1).sub(smoothstep(.2,.7,stain).mul(.3)));
  m.roughnessNode=clamp(float(.9).sub(smoothstep(.2,.7,stain).mul(.18)),.55,1);
@@ -87,7 +87,7 @@ export function asphaltMaterial(){
 
 // Ribbed metal wall cladding (industrial buildings): vertical ribs every 0.3 m catch grazing light.
 export function claddingMaterial(base=0xc9c8c0){
- const m=new THREE.MeshStandardNodeMaterial({metalness:.2,roughness:.45});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:.2,roughness:.45});m.name='cladding';
  const rib=fract(P.x.add(P.z).div(.3)),dirt=n3(.2,3),low=smoothstep(4,0,P.y);
  m.colorNode=mix(color(base),color(0x7b7568),clamp(low.mul(.5).add(smoothstep(.3,.9,dirt).mul(.2)),0,.6));
  m.roughnessNode=clamp(float(.42).add(dirt.mul(.08)).add(low.mul(.2)),.25,.85);
@@ -97,7 +97,7 @@ export function claddingMaterial(base=0xc9c8c0){
 
 // Refractory lining of the flame trench: darker, heat-stained concrete.
 export function refractoryMaterial(){
- const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.95});
+ const m=new THREE.MeshStandardNodeMaterial({metalness:0,roughness:.95});m.name='refractory';
  const tone=n3(.2,3),burn=n3(.08,2);
  m.colorNode=mix(color(0x4b4842),color(0x1e1c1a),smoothstep(-.2,.5,burn).mul(.7)).mul(tone.mul(.15).add(1)).mul(mx_noise_float(P.mul(3.1),.08,1));
  m.normalNode=bumpMap(mx_noise_float(P.mul(5),1,0).mul(.5),.05);

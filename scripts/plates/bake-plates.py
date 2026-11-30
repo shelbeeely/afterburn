@@ -1,0 +1,156 @@
+# Offline path-traced plates of the static launch site (Blender Cycles, headless).
+# Input: world.glb + instances.json from scripts/plates/export-scene.mjs (exact runtime coordinates)
+# and CC0 ambientCG texture sets (scripts/plates/fetch-textures.sh). The live simulation (vehicle,
+# exhaust, steam, clouds, fire) is composited over these plates at runtime with the plate's depth.
+#
+# Usage:
+#   blender -b -P scripts/plates/bake-plates.py -- --world DIR --textures DIR --out DIR
+#     [--preset 1] [--camera x,y,z,lookX,lookY,lookZ,fov] [--res 480x720] [--samples 64]
+# Coordinates in arguments are runtime (Three.js, y-up) and converted here: blender = (x, -z, y).
+import bpy,bmesh,json,math,os,random,sys
+from mathutils import Vector,Matrix
+argv=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+opt={'preset':'1','camera':'180,20,330,0,28,0,40','res':'480x720','samples':'64'}
+for i in range(0,len(argv),2):opt[argv[i].lstrip('-')]=argv[i+1]
+WORLD,TEX,OUT=opt['world'],opt['textures'],opt['out'];os.makedirs(OUT,exist_ok=True)
+def b(x,y,z):return Vector((x,-z,y))
+
+# Weather presets mirrored from dist/atmosphere.js (sun colour and direction toward the sun).
+PRESETS=[('coastal dawn',0xffd2a2,(-.6,.12,-.75),.52),('clear afternoon',0xfff2d6,(-.45,.65,-.5),.28),
+ ('marine layer',0xe5e5d9,(-.5,.4,-.6),.74),('twilight',0xffb58e,(-.8,.035,-.6),.42),('night',0x8ca9d6,(-.6,.3,-.6),.38)]
+name,suncol,sundir,cover=PRESETS[int(opt['preset'])]
+def srgb(h):
+ c=[((h>>16)&255)/255,((h>>8)&255)/255,(h&255)/255];return [x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in c]
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene=bpy.context.scene
+bpy.ops.import_scene.gltf(filepath=os.path.join(WORLD,'world.glb'))
+
+# ---------- materials: CC0 scanned PBR sets, box-projected in world space (no UVs needed) ----------
+def tex(nodes,links,asset,channel,coord,scale,noncolor=True):
+ path=os.path.join(TEX,asset,f'{asset}_2K-JPG_{channel}.jpg')
+ if not os.path.exists(path):return None
+ img=bpy.data.images.load(path,check_existing=True)
+ if noncolor:img.colorspace_settings.name='Non-Color'
+ n=nodes.new('ShaderNodeTexImage');n.image=img;n.projection='BOX';n.projection_blend=.25
+ m=nodes.new('ShaderNodeMapping');m.inputs['Scale'].default_value=(1/scale,)*3
+ links.new(coord.outputs['Object'],m.inputs['Vector']);links.new(m.outputs['Vector'],n.inputs['Vector']);return n
+def pbr(mat,asset,scale,tint=None,rough_mul=1.,metal=None,mix_asset=None,mix_scale=None,mix_amount=None,desaturate=False):
+ mat.use_nodes=True;nt=mat.node_tree;nodes,links=nt.nodes,nt.links;nodes.clear()
+ out=nodes.new('ShaderNodeOutputMaterial');bsdf=nodes.new('ShaderNodeBsdfPrincipled');links.new(bsdf.outputs[0],out.inputs[0])
+ coord=nodes.new('ShaderNodeTexCoord')
+ col=tex(nodes,links,asset,'Color',coord,scale,False);rough=tex(nodes,links,asset,'Roughness',coord,scale);nor=tex(nodes,links,asset,'NormalGL',coord,scale)
+ c_out=col.outputs['Color'];r_out=rough.outputs['Color'] if rough else None
+ if desaturate:hs=nodes.new('ShaderNodeHueSaturation');hs.inputs['Saturation'].default_value=0;links.new(c_out,hs.inputs['Color']);c_out=hs.outputs[0]
+ if mix_asset:
+  # Large-scale noise mask blends a second material in (rust on paint, bare soil in grass).
+  noise=nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=mix_scale;noise.inputs['Detail'].default_value=8
+  links.new(coord.outputs['Object'],noise.inputs['Vector'])
+  ramp=nodes.new('ShaderNodeValToRGB');ramp.color_ramp.elements[0].position=.62-mix_amount*.25;ramp.color_ramp.elements[1].position=.68-mix_amount*.2  # mask covers about mix_amount of the surface
+  links.new(noise.outputs['Fac'],ramp.inputs['Fac'])
+  col2=tex(nodes,links,mix_asset,'Color',coord,scale,False);r2=tex(nodes,links,mix_asset,'Roughness',coord,scale)
+  mc=nodes.new('ShaderNodeMix');mc.data_type='RGBA';links.new(ramp.outputs['Color'],mc.inputs['Factor']);links.new(c_out,mc.inputs[6]);links.new(col2.outputs['Color'],mc.inputs[7]);c_out=mc.outputs[2]
+  if r_out and r2:mr=nodes.new('ShaderNodeMix');links.new(ramp.outputs['Color'],mr.inputs['Factor']);links.new(r_out,mr.inputs[2]);links.new(r2.outputs['Color'],mr.inputs[3]);r_out=mr.outputs[0]
+ if tint:
+  t=nodes.new('ShaderNodeMix');t.data_type='RGBA';t.blend_type='MULTIPLY';t.inputs['Factor'].default_value=1;links.new(c_out,t.inputs[6]);t.inputs[7].default_value=(*tint,1);c_out=t.outputs[2]
+ links.new(c_out,bsdf.inputs['Base Color'])
+ if r_out:
+  mul=nodes.new('ShaderNodeMath');mul.operation='MULTIPLY';mul.inputs[1].default_value=rough_mul;links.new(r_out,mul.inputs[0]);links.new(mul.outputs[0],bsdf.inputs['Roughness'])
+ if nor:nm=nodes.new('ShaderNodeNormalMap');links.new(nor.outputs['Color'],nm.inputs['Color']);links.new(nm.outputs[0],bsdf.inputs['Normal'])
+ if metal is not None:bsdf.inputs['Metallic'].default_value=metal
+ return bsdf
+def plain(mat,color,rough,metal=0.):
+ mat.use_nodes=True;bsdf=mat.node_tree.nodes.get('Principled BSDF');bsdf.inputs['Base Color'].default_value=(*color,1);bsdf.inputs['Roughness'].default_value=rough;bsdf.inputs['Metallic'].default_value=metal
+for obj in list(scene.objects):
+ if obj.type!='MESH':continue
+ tag=obj.name.split('.')[0];mat=obj.data.materials[0] if obj.data.materials else bpy.data.materials.new(tag)
+ if not obj.data.materials:obj.data.materials.append(mat)
+ if tag=='concrete':pbr(mat,'Concrete034',3)
+ elif tag=='refractory':pbr(mat,'Concrete034',3,tint=(.35,.33,.3))
+ elif tag=='asphalt':pbr(mat,'Asphalt031',4)
+ elif tag=='painted-steel':pbr(mat,'PaintedMetal006',2,tint=(1.1,1.12,1.1),mix_asset='Rust009',mix_scale=.08,mix_amount=.1,desaturate=True)
+ elif tag=='bare-steel':pbr(mat,'Metal029',1.5,metal=1.)
+ elif tag=='terrain':t=pbr(mat,'Grass004',2.5,mix_asset='Ground037',mix_scale=.012,mix_amount=.7,tint=(.62,.62,.45),rough_mul=3.);t.inputs['Specular IOR Level'].default_value=.15  # vegetation canopy: no glossy sky sheen
+ elif tag=='white-paint':plain(mat,(.78,.78,.74),.32)
+ elif tag=='rubber':plain(mat,(.02,.02,.02),.9)
+ elif tag=='grating':plain(mat,(.25,.26,.27),.6,.8)
+ elif tag=='cladding':plain(mat,(.6,.6,.57),.45,.2)
+ for poly in obj.data.polygons:poly.use_smooth=False
+
+# Horizon ground beyond the exported 18 km terrain.
+bpy.ops.mesh.primitive_plane_add(size=160000,location=(0,0,-6));far=bpy.context.object;far.data.materials.append(bpy.data.materials['terrain'] if 'terrain' in bpy.data.materials else bpy.data.materials.new('far'))
+
+# ---------- vegetation: grass blades + palmetto-like fan shrubs, instanced (cheap in Cycles) ----------
+def blade_mesh(name,blades,height,width,spread):
+ me=bpy.data.meshes.new(name);bm=bmesh.new();rng=random.Random(7)
+ for i in range(blades):
+  a=rng.random()*6.283;lean=spread*(.4+rng.random()*.6);h=height*(.6+rng.random()*.6);w=width*(.7+rng.random()*.6)
+  d=Vector((math.cos(a),math.sin(a),0));side=Vector((-d.y,d.x,0))
+  base=d*rng.random()*spread*.15;tip=base+d*lean+Vector((0,0,h));mid=base+d*lean*.35+Vector((0,0,h*.55))
+  vs=[bm.verts.new(base-side*w),bm.verts.new(base+side*w),bm.verts.new(mid+side*w*.8),bm.verts.new(mid-side*w*.8),bm.verts.new(tip)]
+  bm.faces.new(vs[:4]);bm.faces.new([vs[3],vs[2],vs[4]])
+ bm.to_mesh(me);bm.free();return me
+leaf=bpy.data.materials.new('leaf');leaf.use_nodes=True;lb=leaf.node_tree.nodes['Principled BSDF']
+lb.inputs['Roughness'].default_value=.85;lb.inputs['Specular IOR Level'].default_value=.25;lb.inputs['Transmission Weight'].default_value=.0
+lb.inputs['Subsurface Weight'].default_value=.15
+info=leaf.node_tree.nodes.new('ShaderNodeObjectInfo');var=leaf.node_tree.nodes.new('ShaderNodeValToRGB')
+var.color_ramp.elements[0].color=(.035,.06,.018,1);var.color_ramp.elements[1].color=(.12,.12,.045,1)
+leaf.node_tree.links.new(info.outputs['Random'],var.inputs['Fac']);leaf.node_tree.links.new(var.outputs['Color'],lb.inputs['Base Color'])
+shrub=bpy.data.objects.new('shrub-src',blade_mesh('shrub',90,1.1,.09,1.4));shrub.data.materials.append(leaf)
+grass=bpy.data.objects.new('grass-src',blade_mesh('grass',14,.45,.012,.25));grass.data.materials.append(leaf)
+coll=bpy.data.collections.new('veg-src');scene.collection.children.link(coll);coll.objects.link(shrub);coll.objects.link(grass);coll.hide_render=False
+for o in (shrub,grass):o.hide_render=True;o.location=(0,0,-1000)
+# Shrubs at the runtime instance positions (the live scene's shrub layout), scaled from their dome size.
+for k,inst in enumerate(json.load(open(os.path.join(WORLD,'instances.json')))):
+ m=inst['matrix'];x,y,z=m[12],m[13],m[14];sx=math.hypot(m[0],m[1],m[2]);sy=math.hypot(m[4],m[5],m[6])
+ o=bpy.data.objects.new(f'shrub{k}',shrub.data);o.location=b(x,y,z);o.scale=(sx*.8,sx*.8,sy*1.3);o.rotation_euler[2]=random.random()*6.28;scene.collection.objects.link(o)
+# Grass carpet near the camera via geometry-nodes point scatter on a patch of terrain.
+cam_vals=[float(v) for v in opt['camera'].split(',')]
+# Grass carpet near the camera: geometry-nodes scatter on the terrain itself (kept), within a radius.
+terrain=next(o for o in scene.objects if o.name.startswith('terrain'))
+gn=terrain.modifiers.new('scatter','NODES');ng=bpy.data.node_groups.new('scatter','GeometryNodeTree');gn.node_group=ng
+ng.interface.new_socket('Geometry',in_out='INPUT',socket_type='NodeSocketGeometry');ng.interface.new_socket('Geometry',in_out='OUTPUT',socket_type='NodeSocketGeometry')
+N=ng.nodes;L=ng.links;gi=N.new('NodeGroupInput');go=N.new('NodeGroupOutput')
+pos=N.new('GeometryNodeInputPosition');dist_cam=N.new('ShaderNodeVectorMath');dist_cam.operation='DISTANCE';dist_cam.inputs[1].default_value=b(cam_vals[0],0,cam_vals[2])
+dist_cam.inputs[1].default_value[2]=0;flat=N.new('ShaderNodeVectorMath');flat.operation='MULTIPLY';flat.inputs[1].default_value=(1,1,0)
+lt=N.new('FunctionNodeCompare');lt.data_type='FLOAT';lt.operation='LESS_THAN';lt.inputs['B'].default_value=float(opt.get('grassRadius','260'))
+L.new(pos.outputs[0],flat.inputs[0]);L.new(flat.outputs[0],dist_cam.inputs[0]);L.new(dist_cam.outputs['Value'],lt.inputs['A'])
+dist=N.new('GeometryNodeDistributePointsOnFaces');dist.inputs['Density'].default_value=float(opt.get('grass','6'))
+L.new(lt.outputs['Result'],dist.inputs['Selection'])
+inst=N.new('GeometryNodeInstanceOnPoints');oi=N.new('GeometryNodeObjectInfo');oi.inputs['Object'].default_value=grass
+rot=N.new('FunctionNodeRandomValue');rot.data_type='FLOAT_VECTOR';rot.inputs['Max'].default_value=(0,0,6.28)
+scl=N.new('FunctionNodeRandomValue');scl.inputs['Min'].default_value=.6;scl.inputs['Max'].default_value=1.6
+join=N.new('GeometryNodeJoinGeometry')
+L.new(gi.outputs[0],dist.inputs['Mesh']);L.new(dist.outputs['Points'],inst.inputs['Points']);L.new(oi.outputs['Geometry'],inst.inputs['Instance'])
+L.new(rot.outputs['Value'],inst.inputs['Rotation']);L.new(scl.outputs[1],inst.inputs['Scale'])
+L.new(gi.outputs[0],join.inputs[0]);L.new(inst.outputs[0],join.inputs[0]);L.new(join.outputs[0],go.inputs[0])
+terrain.data.materials.append(leaf)
+
+# ---------- light: physical sky + sun matched to the preset ----------
+d=Vector(sundir).normalized();bd=b(*d)
+world=bpy.data.worlds.new('sky');scene.world=world;world.use_nodes=True;wn=world.node_tree.nodes;bg=wn['Background']
+sky=wn.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_disc=False
+sky.sun_elevation=math.asin(max(.01,d.y));sky.sun_rotation=math.atan2(bd.x,bd.y)*-1+math.pi/2  # sky only; the sun lamp carries direct light
+sky.air_density=1.;sky.dust_density=.5+cover
+world.node_tree.links.new(sky.outputs[0],bg.inputs[0]);bg.inputs[1].default_value=.35
+sun=bpy.data.objects.new('sun',bpy.data.lights.new('sun','SUN'));scene.collection.objects.link(sun)
+sun.data.energy=6.5*max(.05,d.y)**.3;sun.data.color=srgb(suncol);sun.data.angle=math.radians(.53)
+sun.rotation_euler=(-bd).to_track_quat('-Z','Y').to_euler()
+
+# ---------- camera (matches the runtime shot; vertical FOV like Three.js) ----------
+W,H=[int(v) for v in opt['res'].split('x')]
+cx,cy,cz,lx,ly,lz,fov=cam_vals
+cam=bpy.data.objects.new('cam',bpy.data.cameras.new('cam'));scene.collection.objects.link(cam);scene.camera=cam
+cam.location=b(cx,cy,cz);cam.rotation_euler=(b(lx,ly,lz)-cam.location).to_track_quat('-Z','Y').to_euler()
+cam.data.sensor_fit='VERTICAL';cam.data.angle_y=math.radians(fov);cam.data.clip_start=1;cam.data.clip_end=200000
+
+r=scene.render;r.engine='CYCLES';r.resolution_x=W;r.resolution_y=H;r.resolution_percentage=100
+scene.cycles.samples=int(opt['samples']);scene.cycles.use_denoising=True;scene.cycles.device='CPU'
+scene.view_settings.view_transform='AgX';scene.view_settings.exposure=float(opt.get('exposure','-1'));scene.view_settings.look='AgX - Medium High Contrast'
+vl=scene.view_layers[0];vl.use_pass_z=True;vl.use_pass_normal=True;vl.use_pass_diffuse_color=True
+r.image_settings.file_format='OPEN_EXR_MULTILAYER';r.image_settings.color_depth='16'
+r.filepath=os.path.join(OUT,'plate.exr');bpy.ops.render.render(write_still=True)
+# A display-referred preview for review.
+r.image_settings.file_format='PNG';r.image_settings.color_depth='8'
+bpy.data.images['Render Result'].save_render(os.path.join(OUT,'plate.png'))
+print('BAKED',OUT)

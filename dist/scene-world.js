@@ -15,7 +15,7 @@ for(let i=0;i<a.count;i++){const x=a.getX(i),z=a.getZ(i);a.setY(i,surface(x,z));
    landscape (~300 m) patches of scrub, dry grass, sand and damp soil; meso (~30 m) variation; bush
    clumps (~3 m, cellular noise) with dark gaps where shrubs shade each other; fine grain faded with
    distance so it does not shimmer. Colours are authored approximations, not a photo scan. */
-const terrainMaterial=new THREE.MeshStandardNodeMaterial({roughness:.95});
+const terrainMaterial=new THREE.MeshStandardNodeMaterial({roughness:.95});terrainMaterial.name="terrain";
 {const P=positionWorld.mul(vec3(1,0,1));
  const macro=mx_fractal_noise_float(P.mul(.0035),4),meso=mx_fractal_noise_float(P.mul(.03),3),fine=mx_fractal_noise_float(P.mul(.22),2);
  const clump=mx_worley_noise_float(P.mul(.38)),far=clamp(positionWorld.distance(cameraPosition).div(420),0,1),near=float(1).sub(far);
@@ -37,7 +37,7 @@ const farGround=new THREE.Mesh(new THREE.PlaneGeometry(160000,160000,1,1),terrai
    and size variation; authored approximations, not scanned plants. */
 {const rv=rngSeed(457),patch=(x,z)=>Math.sin(x*.0061+Math.sin(z*.0043)*1.7)*Math.cos(z*.0057+x*.0011)+Math.sin(x*.021+z*.017)*.35;
  const dome=new THREE.IcosahedronGeometry(1,1),pos=dome.attributes.position;for(let i=0;i<pos.count;i++){const y=pos.getY(i),k=1+(rv()-.5)*.35;pos.setXYZ(i,pos.getX(i)*k,Math.max(-.15,y)*k,pos.getZ(i)*k);}dome.computeVertexNormals();
- const foliage=new THREE.MeshStandardNodeMaterial({roughness:.92,metalness:0});
+ const foliage=new THREE.MeshStandardNodeMaterial({roughness:.92,metalness:0});foliage.name="foliage";
  const place=(count,minR,maxR,size,height,threshold,palette,clear)=>{const mesh=new THREE.InstancedMesh(dome,foliage,count),m=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();let n=0,tries=0;
   while(n<count&&tries<count*40){tries++;const a=rv()*Math.PI*2,r=minR+Math.sqrt(rv())*(maxR-minR),x=Math.cos(a)*r,z=Math.sin(a)*r;if(patch(x,z)<threshold||clear(x,z))continue;
    const w=size*(.55+rv()*.9),h=w*height*(.7+rv()*.6);q.setFromAxisAngle(new THREE.Vector3(0,1,0),rv()*6.28);m.compose(new THREE.Vector3(x,surface(x,z)-h*.12,z),q,new THREE.Vector3(w,h,w*(.75+rv()*.5)));mesh.setMatrixAt(n,m);
