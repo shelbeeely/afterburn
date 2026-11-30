@@ -82,7 +82,10 @@ function setCloudShadow(field,sunDirection){
 }
 /* Static world objects, for pre-rendered plate shots (dist/plates.js): hidden while a plate shows
    them, with ground meshes kept as invisible catchers of the vehicle's live shadow. */
-const staticObjects=()=>scene.children.filter(o=>!before.has(o)&&!o.isLight&&o.name!=='plate-dome');
+/* exactly what buildWorld built (snapshot at return, plus the tower when it loads): never the vehicle,
+   exhaust or effects that the app adds to the scene afterwards */
+const built=new Set(scene.children.filter(o=>!before.has(o)&&!o.isLight&&o.name!=='plate-dome'));ready.then(tower=>{if(tower)built.add(tower);});
+const staticObjects=()=>[...built];
 const catcherMaterial=new THREE.ShadowNodeMaterial({opacity:.55});catcherMaterial.depthWrite=false;catcherMaterial.polygonOffset=true;catcherMaterial.polygonOffsetFactor=-1;
 let catchers=null;
 function setPlateMode(on){

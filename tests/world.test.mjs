@@ -31,3 +31,14 @@ test('camera-fitted shadow focus stays near the view and snaps to whole texels',
  assert(fitSunShadow(light,sun,new T.Vector3(400,20,330),look,state),'refit when the view moves');
  assert(light.target.position.distanceTo(new T.Vector3(400,0,330))<SUN_SHADOW.halfSize,'map follows the camera beyond the old pad box');
 });
+test('plate mode hides only the static world, never the vehicle or effects added after it',()=>{
+ /* Regression: plate mode used to hide everything added to the scene after buildWorld started, which in the
+    app includes the rocket, exhaust pools and failure effects (created after the world): on the live site the
+    rocket vanished during every plate shot. */
+ const scene=new T.Scene(),world=buildWorld(scene);const vehicle=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial());vehicle.name='vehicle';scene.add(vehicle);
+ const effect=new T.Group();scene.add(effect);world.setPlateMode(true);
+ assert.equal(vehicle.visible,true,'vehicle stays visible over a plate');assert.equal(effect.visible,true,'effects stay visible');
+ assert(scene.children.some(o=>o.name==='plate-catcher'&&o.visible),'ground shadow catchers shown');
+ const terrain=scene.children.find(o=>o.material?.name==='terrain');assert.equal(terrain.visible,false,'static ground hidden while the plate shows it');
+ world.setPlateMode(false);assert.equal(terrain.visible,true);assert.equal(vehicle.visible,true);
+});
