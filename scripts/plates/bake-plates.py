@@ -164,6 +164,17 @@ else:
  cam.data.sensor_fit='VERTICAL';cam.data.angle_y=math.radians(fov)
 r.resolution_x=W;r.resolution_y=H
 scene.cycles.samples=int(opt['samples']);scene.cycles.use_denoising=True;scene.cycles.device='CPU'
+# --device auto|cpu: use an NVIDIA GPU (OptiX, then CUDA) when one is present, e.g. a GPU Actions runner.
+if opt.get('device','auto')=='auto':
+ prefs=bpy.context.preferences.addons['cycles'].preferences
+ for kind in ('OPTIX','CUDA','HIP','ONEAPI'):
+  try:
+   prefs.compute_device_type=kind;prefs.get_devices();gpus=[d for d in prefs.devices if d.type==kind]
+   if gpus:
+    for d in prefs.devices:d.use=d.type==kind
+    scene.cycles.device='GPU';print('Cycles device',kind,[d.name for d in gpus]);break
+  except Exception:pass
+print('Cycles render device',scene.cycles.device)
 scene.view_settings.view_transform='AgX';scene.view_settings.exposure=float(opt.get('exposure','-1'));scene.view_settings.look='AgX - Medium High Contrast'
 vl=scene.view_layers[0];vl.use_pass_z=True;vl.use_pass_normal=True;vl.use_pass_diffuse_color=True
 if mode=='preview':

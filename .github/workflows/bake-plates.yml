@@ -1,0 +1,93 @@
+# Bake the pre-rendered ground plates (scripts/plates) on Actions: one job per weather preset and
+# camera offset in parallel, then collect them into one artifact and, if asked, commit them to the
+# branch the workflow ran on. Standard runners bake on CPU (free for public repos, ~5 min per
+# plate); set the repository variable BAKE_RUNNER to a GPU runner label to bake with OptiX/CUDA.
+name: Bake plates
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: Cycles samples per pixel
+        default: '64'
+      ppd:
+        description: Plate pixels per degree
+        default: '30'
+      commit:
+        description: Commit the baked plates to this branch
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: bake-plates-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bake:
+    runs-on: ${{ vars.BAKE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        preset: [0, 1, 2, 3, 4]
+        offset: [-90, 0, 90]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Blender 4.3.2
+        uses: actions/cache@v4
+        id: blender
+        with:
+          path: ~/blender
+          key: blender-4.3.2-linux-x64
+      - if: steps.blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -sL https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz \
+            | tar xJ -C ~/blender --strip-components=1
+      - name: Blender runtime libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6
+      - name: Textures
+        uses: actions/cache@v4
+        with:
+          path: work/textures
+          key: ambientcg-${{ hashFiles('scripts/plates/fetch-textures.sh') }}
+      - run: bash scripts/plates/fetch-textures.sh work/textures
+      - run: node scripts/plates/export-scene.mjs work/world
+      - name: Bake liftoff-${{ matrix.preset }}-${{ matrix.offset }}
+        run: |
+          x=$(python3 -c "print(180+${{ matrix.offset }}*.25)")
+          out=dist/assets/plates/liftoff-${{ matrix.preset }}-${{ matrix.offset }}
+          ~/blender/blender -b -P scripts/plates/bake-plates.py -- --world work/world --textures work/textures --out "$out" \
+            --mode plate --preset ${{ matrix.preset }} --camera "$x,20,330,0,28,0,40" \
+            --samples ${{ inputs.samples }} --ppd ${{ inputs.ppd }} | grep -vE "^Fra:|Sample [0-9]"
+          rm -rf "$out/raw"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plate-${{ matrix.preset }}-${{ matrix.offset }}
+          path: dist/assets/plates/
+          retention-days: 7
+  collect:
+    needs: bake
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plate-*
+          path: dist/assets/plates
+          merge-multiple: true
+      - run: ls dist/assets/plates && du -sh dist/assets/plates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plates
+          path: dist/assets/plates/
+          retention-days: 14
+      - if: inputs.commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/assets/plates
+          git commit -m "Bake plates (${{ inputs.samples }} spp, ${{ inputs.ppd }} px/deg) from ${{ github.sha }}" || exit 0
+          git push
