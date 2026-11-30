@@ -9,3 +9,7 @@ Derived locally: Draco decompression, coordinate-axis conversion, scaling to a 5
 NASA is the source of the Shuttle geometry only. The simulator's visual materials, launch physics and vehicle profiles are independently authored approximations. No affiliation or endorsement is implied.
 
 Falcon 9 cinematic representation: independently authored for Afterburn with Blender 4.3.2. Original generated geometry and PBR maps; no third-party mesh or logo artwork. Public configuration reference: https://www.spacex.com/assets/media/falcon-users-guide-2025-05-09.pdf . Illustrative details, not CAD or certified engineering data.
+
+NASA Launch Complex 39 service structures ("Gantry")
+Source: NASA 3D Resources, https://github.com/nasa/NASA-3D-Resources/tree/master/3D%20Models/Gantry
+Derived locally by scripts/prepare-pad-gantry.py from sources/nasa-gantry.glb: Draco decompression, node transforms applied, Mobile Launcher Platform deck and free-standing masts removed, rotated and scaled to real size (~75 m tower, ~107 m to the lightning mast tip), split into steel and clad panels, positions quantized. pad-gantry.bin.gz needs no runtime Draco decoder. The display materials are independently authored. NASA is the source of the geometry only; no affiliation or endorsement is implied.

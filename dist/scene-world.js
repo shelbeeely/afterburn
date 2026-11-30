@@ -1,6 +1,8 @@
 import * as THREE from './vendor/three.webgpu.js';
 import {positionWorld,mix,color,mx_fractal_noise_float,mx_noise_float,mx_worley_noise_float,bumpMap,cameraPosition,smoothstep,clamp,float,vec3,uniform,texture3D,exp,max,normalize} from './vendor/three.tsl.js';
 import {launchPad} from './launch-pad.js';
+import {loadGantry} from './pad-gantry.js';
+import {concreteMaterial,paintedSteelMaterial,whitePaintMaterial,bareSteelMaterial,asphaltMaterial,claddingMaterial} from './pad-materials.js';
 function rngSeed(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 export function buildWorld(scene){
 function noise(x,z){return Math.sin(x*.013+Math.sin(z*.009))*Math.cos(z*.017)*.5+Math.sin(x*.053+z*.039)*.18;}
@@ -44,11 +46,21 @@ const farGround=new THREE.Mesh(new THREE.PlaneGeometry(160000,160000,1,1),terrai
  const padClear=(x,z)=>Math.abs(x)<90&&z>-120&&z<200||Math.abs(x+100)<26&&z>-200&&z<1600||Math.abs(z-45)<22&&x>-430&&x<-60||x>-260&&x<-120&&z>-140&&z<-40;
  place(4000,70,1300,3,.62,-.55,[0x1f2b17,0x2c3a20,0x3a4826,0x46502c,0x2f3a24],padClear);
  place(1400,2500,8500,9,.75,-.05,[0x223019,0x2c3a20,0x354326,0x2a3322],()=>false);}
-const concrete=new THREE.MeshStandardMaterial({color:0x797b74,roughness:.9}),steel=new THREE.MeshStandardMaterial({color:0x909594,metalness:.7,roughness:.4}),dark=new THREE.MeshStandardMaterial({color:0x22282c,metalness:.55,roughness:.48});
+const concrete=concreteMaterial(),steel=paintedSteelMaterial(0x6d7276,{rust:.35,gloss:.5}),asphalt=asphaltMaterial(),cladding=claddingMaterial();
 function box(w,h,d,x,y,z,mat=concrete){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
-launchPad(scene,concrete,dark);box(20,1,1700,-100,1,680);box(320,1,16,-250,1,45);
-const beamTransforms=[],matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion();function beam(w,h,d,x,y,z,rz=0){rotation.setFromAxisAngle(new THREE.Vector3(0,0,1),rz);matrix.compose(new THREE.Vector3(x-17,y,z-10),rotation,new THREE.Vector3(w,h,d));beamTransforms.push(matrix.clone());}for(let i=0;i<4;i++)beam(.65,85,.65,i%2*10,42.5,Math.floor(i/2)*10);for(let y=5;y<85;y+=5){for(let side=0;side<2;side++){beam(10,.3,.3,5,y,side*10);beam(.25,11.2,.25,5,y-2.5,side*10,Math.atan(2));beam(.3,.3,10,side*10,y,5);}}for(let y=3;y<83;y+=.6)beam(3,.12,1,7,y,5+Math.sin(y*.13)*2);beam(20,.7,2,13,67,4);beam(14,.6,2,12,40,4);const gantry=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),steel,beamTransforms.length);beamTransforms.forEach((m,i)=>gantry.setMatrixAt(i,m));gantry.castShadow=gantry.receiveShadow=true;scene.add(gantry);
-for(let i=0;i<8;i++){const tank=new THREE.Mesh(new THREE.CylinderGeometry(5,5,16,32),new THREE.MeshStandardMaterial({color:0xc4c6be,metalness:.3,roughness:.5}));tank.position.set(-160-i%4*16,10,-90-Math.floor(i/4)*20);tank.castShadow=true;scene.add(tank);const cap=new THREE.Mesh(new THREE.SphereGeometry(5,24,12,0,Math.PI*2,0,Math.PI/2),tank.material);cap.position.copy(tank.position).y+=8;scene.add(cap);}box(65,12,28,-220,7,100);box(35,9,22,-170,5.5,150);
+launchPad(scene,concrete,steel);box(20,1,1700,-100,1,680,asphalt);box(320,1,16,-250,1,45,asphalt);
+/* Launch tower: NASA LC-39 service structures (real geometry), loaded asynchronously. */
+const ready=loadGantry(scene).catch(error=>{console.warn(error.message);return null;});
+/* Propellant storage as at the real pads: insulated spheres on leg rings (LH2 ~20 m, LOX ~16 m), with a
+   girth weld, equator walkway and ladder. */
+{const white=whitePaintMaterial(),bare=bareSteelMaterial();
+ for(const [x,z,r] of [[-185,-110,10],[-150,-95,8]]){
+  const sphere=new THREE.Mesh(new THREE.SphereGeometry(r,64,32),white);sphere.position.set(x,r+5,z);sphere.castShadow=sphere.receiveShadow=true;scene.add(sphere);
+  const seam=new THREE.Mesh(new THREE.TorusGeometry(r*1.002,.06,6,96),bare);seam.rotation.x=Math.PI/2;seam.position.copy(sphere.position);scene.add(seam);
+  const walk=new THREE.Mesh(new THREE.TorusGeometry(r+.9,.12,6,96),steel);walk.rotation.x=Math.PI/2;walk.position.copy(sphere.position).y+=.9;walk.castShadow=true;scene.add(walk);
+  for(let i=0;i<10;i++){const a=i/10*Math.PI*2,leg=new THREE.Mesh(new THREE.CylinderGeometry(.35,.4,r+5,10),steel);leg.position.set(x+Math.cos(a)*r*.82,(r+5)/2,z+Math.sin(a)*r*.82);leg.castShadow=leg.receiveShadow=true;scene.add(leg);}
+  const ladder=new THREE.Mesh(new THREE.BoxGeometry(.7,r*2+5,.12),steel);ladder.position.set(x+r+.6,(r*2+5)/2,z);ladder.castShadow=true;scene.add(ladder);}}
+box(65,12,28,-220,7,100,cladding);box(35,9,22,-170,5.5,150,cladding);
 
 const practicalLights=[-35,25].map(x=>{const l=new THREE.PointLight(0xffd1a0,0,160);l.position.set(x,25,25);scene.add(l);return l;});/* Cloud shadows on the landscape: trace each ground point toward the sun into the cloud layer and
    darken by the cloud field's coverage there (two heights through the layer). The field spans 16 km
@@ -61,6 +73,6 @@ function setCloudShadow(field,sunDirection){
  const shadow=exp(optical.negate()).mul(.78).add(.22);
  terrainMaterial.colorNode=terrainMaterial.userData.baseColor.mul(shadow);terrainMaterial.needsUpdate=true;
 }
-return {practicalLights,setCloudShadow,cloudBase};
+return {practicalLights,setCloudShadow,cloudBase,ready};
 }
 export function skyEnvironment(weather){const w=128,h=64,data=new Uint16Array(w*h*4),top=new THREE.Color(weather.top),horizon=new THREE.Color(weather.horizon),sun=new THREE.Color(weather.sun),sd=new THREE.Vector3().fromArray(weather.sunDir).normalize();for(let y=0;y<h;y++)for(let x=0;x<w;x++){const phi=x/w*Math.PI*2,theta=(1-y/h)*Math.PI,dy=Math.cos(theta),dir=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),dy,Math.sin(theta)*Math.sin(phi));const c=dy<0?new THREE.Color(.025,.035,.02):horizon.clone().lerp(top,Math.pow(dy,.3));const highlight=Math.pow(Math.max(0,dir.dot(sd)),2000)*8;c.r+=sun.r*highlight;c.g+=sun.g*highlight;c.b+=sun.b*highlight;const i=(y*w+x)*4;data[i]=THREE.DataUtils.toHalfFloat(c.r);data[i+1]=THREE.DataUtils.toHalfFloat(c.g);data[i+2]=THREE.DataUtils.toHalfFloat(c.b);data[i+3]=THREE.DataUtils.toHalfFloat(1);}const texture=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;return texture;}

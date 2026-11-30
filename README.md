@@ -332,3 +332,23 @@ The fine grid costs about 8× the cells of the coarse scalar step, plus one extr
   - The sun shadow map follows the camera's view (`dist/sun-shadow.js`): 900 m at 2048², texel-snapped, soft PCF. It replaces the fixed ±150 m pad box.
   - The terrain traces toward the sun into the cloud layer, so cloud shadows move across the landscape.
   - Cascades using the vendored add-on are the next step.
+
+## Pad geometry and materials (November 30, 2026)
+- **Launch tower.** The procedural box lattice is replaced by NASA's public LC-39 "Gantry" model: the Fixed Service Structure with its lightning mast, plus the parked Rotating Service Structure. `scripts/prepare-pad-gantry.py` converts it to `dist/assets/pad-gantry.bin.gz`, about 0.7 MB with 128k triangles, and needs no Draco decoder at runtime. `dist/pad-gantry.js` loads it asynchronously; `world.ready` resolves once it is in the scene, and the launch warm-up waits for it.
+- **Placement.** The tower stands on the deck beside the open flame channel. `tests/pad-gantry.test.mjs` keeps the vehicle zone and the downstream trench free of tower geometry. Everything is flat-shaded at real scale.
+- **Materials.** `dist/pad-materials.js` holds world-space procedural PBR materials, so no UVs are needed. Each kind of surface gets its own roughness and metalness behaviour:
+  - concrete: slab joints, stains, and soot around the trench;
+  - painted steel: large-scale paint fade, rust streaks, and grime low down;
+  - bare steel;
+  - white tank paint;
+  - rubber;
+  - grating;
+  - asphalt;
+  - ribbed cladding;
+  - refractory.
+
+  Colours are authored approximations, not measured paint data.
+- **Pad.** Bevelled deck slabs, a kerb, guard rails, deluge headers, cable trays, a steel launch mount with hold-down fittings, and refractory trench liners. Parts are merged per material, giving a few draw calls.
+- **Storage.** Two spherical LH2/LOX tanks on leg rings replace the eight cylinders.
+- **Still primitive:** the vegetation (instanced domes) and the buildings. Scanned CC0 vegetation (Poly Haven) runs to millions of polygons, so it is unsuitable as-is for the Pixel 10 target; card or impostor foliage is the next step.
+- **Inspection frames:** `AFTERBURN_CAMERA="x,y,z,lookX,lookY,lookZ[,fov]"` overrides the cinema test camera. A camera that does not show the exhaust fails that test's exhaust assertion, but the frame is still written.
