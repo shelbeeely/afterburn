@@ -352,3 +352,6 @@ The fine grid costs about 8× the cells of the coarse scalar step, plus one extr
 - **Storage.** Two spherical LH2/LOX tanks on leg rings replace the eight cylinders.
 - **Still primitive:** the vegetation (instanced domes) and the buildings. Scanned CC0 vegetation (Poly Haven) runs to millions of polygons, so it is unsuitable as-is for the Pixel 10 target; card or impostor foliage is the next step.
 - **Inspection frames:** `AFTERBURN_CAMERA="x,y,z,lookX,lookY,lookZ[,fov]"` overrides the cinema test camera. A camera that does not show the exhaust fails that test's exhaust assertion, but the frame is still written.
+- **Auto-exposure highlight protection.** With the real tower in place, two failure checks that were already marginal tipped over, and the cause was traced for each:
+  - **SN4 base fire:** the tower hides about 5% of the fire from the test camera. The meter only measured how much of the frame the fire covered. `gpu/exposure.wgsl` now also weights samples hot enough to clip (`HIGHLIGHT`), as a camera's highlight-protecting meter does, so bright fireballs stop down further.
+  - **Dragon coloured rim:** this check judged the translucent rim's displayed colour, so it had counted the old lattice tower behind the fireball, while open sky failed. It now uses the fire's own emitted colour on unclipped pixels.
