@@ -217,5 +217,5 @@ save('albedo.webp',np.dstack([np.clip(albedo[:,:,:3],0,1)**(1/2.2),alpha]))
 # World normals (Blender z-up) -> runtime y-up, packed 0..1.
 n=normal[:,:,:3];nr=np.dstack([n[:,:,0],n[:,:,2],-n[:,:,1]]);save('normal.webp',np.dstack([nr*.5+.5,alpha]))  # lossy is fine for relighting
 json.dump({'origin':[cx,cy,cz],'forward':[fwd.x,fwd.z],'lon':lon,'lat':lat,'size':[W,H],'near':NEAR,'far':FAR,'scale':scale,'preset':int(opt['preset']),
- 'files':{'beauty':'beauty.webp','depth':'depth.png','albedo':'albedo.webp','normal':'normal.webp'},'rows':'bottom-up'},open(os.path.join(OUT,'plate.json'),'w'),indent=1)
+ 'files':{'beauty':'beauty.webp','depth':'depth.png','albedo':'albedo.webp','normal':'normal.webp'},'rows':'image top = latitude max (GPU uv v=0 at latitude min)'},open(os.path.join(OUT,'plate.json'),'w'),indent=1)
 print('BAKED',OUT,W,H,'scale',scale)
