@@ -1,0 +1,34 @@
+{
+ "origin": [
+  900.0,
+  12.0,
+  1100.0
+ ],
+ "forward": [
+  -0.6332377791404724,
+  -0.7739572525024414
+ ],
+ "lon": [
+  -8.0,
+  16.0
+ ],
+ "lat": [
+  -6.0,
+  14.0
+ ],
+ "size": [
+  1440,
+  1200
+ ],
+ "near": 0.5,
+ "far": 200000.0,
+ "scale": 0.12763299625900157,
+ "preset": 0,
+ "files": {
+  "beauty": "beauty.webp",
+  "depth": "depth.png",
+  "albedo": "albedo.webp",
+  "normal": "normal.webp"
+ },
+ "rows": "image top = latitude max (GPU uv v=0 at latitude min)"
+}
