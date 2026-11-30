@@ -418,3 +418,15 @@ Fairing and booster-return events are not simulated, so they are not shown.
 **Placement and switches:** the failure control moved to the top right. `?hud=0` hides the overlay.
 
 **Tests:** `tests/broadcast-hud.test.mjs`.
+
+## Cryogenic frost, vent clouds and falling ice (`dist/cryo-frost.js`)
+These are three separate effects, all driven by propellant loading and the weather's ground relative humidity. Each preset has a base value, lowered in warmer air.
+- **Attached frost:** forms per tank section only where the propellant wets the wall, so the frost line climbs with the fill level.
+  - **Growth:** proportional to the water vapour available (relative humidity × saturation density) and to how cold the wall is. LOX freezes it heavily; chilled RP-1 only lightly.
+  - **Shader (Falcon 9 model):** patches nucleate and spread with ragged edges through 3D noise around the tank. Frost is white, matte and non-metallic. Other vehicles fade their frost sleeve by the same state.
+- **Vent clouds:** water condensate from cold vented oxygen meeting humid air (the oxygen itself is invisible).
+  - **Source:** puffs leave the top of each LOX tank.
+  - **Behaviour:** more, larger and longer-lived in humid air; the cold, dense cloud sinks and drifts downwind.
+- **Falling ice:** vibration and acceleration after ignition shed frost in patches (a separate noise pattern removes them from the tank). Matching flakes fall beside the vehicle, tumbling under gravity with flutter drag, until they land.
+
+Rates and thicknesses are illustrative. Tests: `tests/cryo-frost.test.mjs`. Raster check: `validate:cinema` with `AFTERBURN_FROST=<relative humidity>`.
