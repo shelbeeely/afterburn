@@ -22,7 +22,7 @@
  ],
  "near": 0.5,
  "far": 200000.0,
- "scale": 4.6518031200341285,
+ "scale": 4.65265468516493,
  "preset": 4,
  "files": {
   "beauty": "beauty.webp",
@@ -31,4 +31,5 @@
   "normal": "normal.webp"
  },
  "rows": "image top = latitude max (GPU uv v=0 at latitude min)"
+}
 }
