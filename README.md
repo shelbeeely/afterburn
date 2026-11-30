@@ -430,3 +430,13 @@ These are three separate effects, all driven by propellant loading and the weath
 - **Falling ice:** vibration and acceleration after ignition shed frost in patches (a separate noise pattern removes them from the tank). Matching flakes fall beside the vehicle, tumbling under gravity with flutter drag, until they land.
 
 Rates and thicknesses are illustrative. Tests: `tests/cryo-frost.test.mjs`. Raster check: `validate:cinema` with `AFTERBURN_FROST=<relative humidity>`.
+
+## Physically based sky and aerial perspective (`dist/physical-sky.js`)
+- Sky and aerial perspective come from a vendored [`@takram/three-atmosphere`](https://github.com/takram-design-engineering/three-geospatial) (MIT, `dist/vendor/takram/`, with small Three.js r187 shims). Precomputed Bruneton scattering is used, with Hillaire's multiple-scattering lookup table. The site frame is LC-39A on the WGS84 ellipsoid.
+- The pass runs after the scene render, over its colour and depth. It attenuates and in-scatters along every view ray (meshes and plates) and draws the sky where nothing was rendered. The final composite then skips its legacy sky and haze (`Frame.atmosphere.x`).
+- **Units:** the library's sun is normalised to about 1. The pass divides by `LIVE_SUN × 1.15` before scattering and multiplies by it after, so the sky sits in the same units as the meshes the sun lights.
+- **Lookup tables:** the library fills these in idle-time steps after first use. `PhysicalSky.create` runs a probe pass and waits for them; otherwise the first frames have a black sky (causal regression in `validate:cinema` with `AFTERBURN_ATMOSPHERE=1`).
+- **Volumes:** clouds, steam and smoke take their sky fill (`top`/`horizon`) from zenith and horizon radiance measured from the pass. They take their sun level (`volumeSun`) from `LIVE_SUN`, so sunlit cloud edges read white against the sky rather than grey.
+- **Night:** the night preset keeps the moonlit preset sky, because the pass doesn't draw the moon or stars yet.
+- **Testing:** `AFTERBURN_WEATHER=<0-4>` selects the preset (and its sun) in `validate:cinema`.
+- **Not yet measured:** cost on a Pixel 10.

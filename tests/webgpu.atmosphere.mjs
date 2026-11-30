@@ -11,7 +11,7 @@ const canvas={width:W,height:H,style:{},addEventListener(){},removeEventListener
 const renderer=new T.WebGPURenderer({canvas,context,device,antialias:false});await renderer.init();renderer.setSize(W,H);
 const atmosphereContext=new A.AtmosphereContext();
 renderer.contextNode=TSL.context({...renderer.contextNode.value,getAtmosphere:()=>atmosphereContext});
-renderer.library.addLight(A.AtmosphereLightNode,A.AtmosphereLight);
+if(!process.env.NOLIGHT)renderer.library.addLight(A.AtmosphereLightNode,A.AtmosphereLight);
 // Site frame: LC-39A, our world x east / y up / z south -> their world x north / y up / z east.
 const [lon,lat]=[-80.6041,28.6083];const ecef=new G.Geodetic(G.radians(lon),G.radians(lat),5).toECEF();
 const nue=G.Ellipsoid.WGS84.getNorthUpEastFrame(ecef,new T.Matrix4());
@@ -19,15 +19,16 @@ const oursToNUE=new T.Matrix4().set(0,0,-1,0, 0,1,0,0, 1,0,0,0, 0,0,0,1); // x_n
 atmosphereContext.matrixWorldToECEF.value.multiplyMatrices(nue,oursToNUE);
 const sunWorld=new T.Vector3(...(process.env.SUN??'-.45,.65,-.5').split(',').map(Number)).normalize();
 atmosphereContext.sunDirectionECEF.value.copy(sunWorld).transformDirection(atmosphereContext.matrixWorldToECEF.value);
-const scene=new T.Scene();const camera=new T.PerspectiveCamera(40,W/H,1,1e6);camera.position.set(180,20,330);camera.lookAt(0,30,0);atmosphereContext.camera=camera;
-const light=new A.AtmosphereLight();scene.add(light);
+const scene=new T.Scene();const camera=new T.PerspectiveCamera(40,W/H,1,Number(process.env.FAR??1e6));camera.position.set(180,20,330);camera.lookAt(0,30,0);atmosphereContext.camera=camera;
+if(!process.env.NOLIGHT){const light=new A.AtmosphereLight();scene.add(light);}else{const l=new T.DirectionalLight(0xffffff,5);l.position.copy(sunWorld).multiplyScalar(100);scene.add(l);}
 const ground=new T.Mesh(new T.PlaneGeometry(40000,40000),new T.MeshStandardNodeMaterial({color:0x2a3320,roughness:1}));ground.rotation.x=-Math.PI/2;scene.add(ground);
 const box=new T.Mesh(new T.BoxGeometry(20,80,20),new T.MeshStandardNodeMaterial({color:0xdddddd,roughness:.5}));box.position.set(0,40,0);scene.add(box);
 let pipeline=null;
 if(process.env.MODE==='target'){/* our pipeline's shape: scene -> render target (colour + depth), then aerial perspective as a full-screen pass over those textures */
  const rt=new T.RenderTarget(W,H,{type:T.HalfFloatType});rt.depthTexture=new T.DepthTexture(W,H);rt.depthTexture.type=T.FloatType;
  const quad=new T.QuadMesh(new T.MeshBasicNodeMaterial());quad.material.colorNode=A.aerialPerspective(TSL.texture(rt.texture),TSL.texture(rt.depthTexture)).mul(Number(process.env.SCALE??1));
- for(let i=0;i<4;i++){renderer.setRenderTarget(rt);renderer.render(scene,camera);renderer.setRenderTarget(null);quad.render(renderer);await device.queue.onSubmittedWorkDone();}}
+ const out2=new T.RenderTarget(W,H,{type:T.HalfFloatType,depthBuffer:false}),blit=new T.QuadMesh(new T.MeshBasicNodeMaterial());blit.material.colorNode=TSL.texture(out2.texture);
+ for(let i=0;i<4;i++){renderer.setRenderTarget(rt);renderer.render(scene,camera);if(process.env.INTO_RT){renderer.setRenderTarget(out2);quad.render(renderer);renderer.setRenderTarget(null);blit.render(renderer);}else{renderer.setRenderTarget(null);quad.render(renderer);}await device.queue.onSubmittedWorkDone();}}
 else if(process.env.MODE==='sky'){scene.backgroundNode=A.skyBackground();for(let i=0;i<4;i++){renderer.render(scene,camera);await device.queue.onSubmittedWorkDone();}}
 else{if(process.env.BG)scene.backgroundNode=A.skyBackground();const passNode=TSL.pass(scene,camera,{samples:0});pipeline=new T.RenderPipeline(renderer);
 pipeline.outputNode=process.env.MODE==='pass'?passNode.getTextureNode('output'):A.aerialPerspective(passNode.getTextureNode('output'),passNode.getTextureNode('depth')).mul(Number(process.env.SCALE??1));
