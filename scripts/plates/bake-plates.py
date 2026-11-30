@@ -103,10 +103,22 @@ shrub=bpy.data.objects.new('shrub-src',blade_mesh('shrub',90,1.1,.09,1.4));shrub
 grass=bpy.data.objects.new('grass-src',blade_mesh('grass',14,.45,.012,.25));grass.data.materials.append(leaf)
 coll=bpy.data.collections.new('veg-src');scene.collection.children.link(coll);coll.objects.link(shrub);coll.objects.link(grass);coll.hide_render=False
 for o in (shrub,grass):o.hide_render=True;o.location=(0,0,-1000)
-# Shrubs at the runtime instance positions (the live scene's shrub layout), scaled from their dome size.
+# Shrubs: the live scene's foliage cards (dist/foliage-cards.js), as the same 3D palmettos the card atlas
+# was rendered from: same variant seed, position, rotation, size and tint. A card instance is a
+# CARD_FRAME-wide frame of `scale` metres whose base sits CARD_GROUND_V up the card.
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from foliage import palmetto,variant_seed,leaf_material,CARD_FRAME
+CARD_GROUND_V=.18;palm_mat=leaf_material();palms={}
 for k,inst in enumerate(json.load(open(os.path.join(WORLD,'instances.json')))):
  m=inst['matrix'];x,y,z=m[12],m[13],m[14];sx=math.hypot(m[0],m[1],m[2]);sy=math.hypot(m[4],m[5],m[6])
- o=bpy.data.objects.new(f'shrub{k}',shrub.data);o.location=b(x,y,z);o.scale=(sx*.8,sx*.8,sy*1.3);o.rotation_euler[2]=random.random()*6.28;scene.collection.objects.link(o)
+ if 'variant' in inst:
+  v=int(inst['variant'])
+  if v not in palms:palms[v]=palmetto(variant_seed(v));palms[v].materials.append(palm_mat)
+  o=bpy.data.objects.new(f'palm{k}',palms[v]);o.location=b(x,y+sy*CARD_GROUND_V,z)
+  o.scale=(sx/CARD_FRAME,sx/CARD_FRAME,sy/CARD_FRAME);o.rotation_euler[2]=-math.atan2(m[2],m[0]);o.color=(*inst['color'],1)
+ else:
+  o=bpy.data.objects.new(f'shrub{k}',shrub.data);o.location=b(x,y,z);o.scale=(sx*.8,sx*.8,sy*1.3);o.rotation_euler[2]=random.random()*6.28
+ scene.collection.objects.link(o)
 # Grass carpet near the camera via geometry-nodes point scatter on a patch of terrain.
 cam_vals=[float(v) for v in opt['camera'].split(',')]
 # Grass carpet near the camera: geometry-nodes scatter on the terrain itself (kept), within a radius.

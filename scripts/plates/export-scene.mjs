@@ -14,7 +14,7 @@ const groups=new Map(),instances=[],normalMatrix=new T.Matrix3(),v=new T.Vector3
 scene.traverse(o=>{
  if(!o.isMesh||o.material?.name==='')return;
  const tag=o.material.name;
- if(o.isInstancedMesh){for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);m.premultiply(o.matrixWorld);if(o.instanceColor)o.getColorAt(i,c);instances.push({tag,matrix:m.toArray(),color:o.instanceColor?[c.r,c.g,c.b]:[1,1,1]});}return;}
+ if(o.isInstancedMesh){for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);m.premultiply(o.matrixWorld);if(o.instanceColor)o.getColorAt(i,c);const variant=o.geometry.attributes.cardVariant?.getX(i);instances.push({tag,matrix:m.toArray(),color:o.instanceColor?[c.r,c.g,c.b]:[1,1,1],...(variant!==undefined?{variant}:{})});}return;}
  const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();if(!g.attributes.normal)g.computeVertexNormals();
  const p=g.attributes.position,n=g.attributes.normal;normalMatrix.getNormalMatrix(o.matrixWorld);
  if(Math.max(...(g.boundingBox??(g.computeBoundingBox(),g.boundingBox)).max.toArray().map(Math.abs))>50000)return; /* skip the 160 km horizon plane; the bake supplies its own */
