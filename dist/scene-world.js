@@ -3,9 +3,12 @@ import {positionWorld,mix,color,mx_fractal_noise_float,mx_noise_float,mx_worley_
 import {launchPad} from './launch-pad.js';
 import {loadGantry} from './pad-gantry.js';
 import {foliageCards} from './foliage-cards.js';
+import {satelliteTerrain} from './satellite-terrain.js';
+import {createEarth} from './earth.js';
 import {concreteMaterial,paintedSteelMaterial,whitePaintMaterial,bareSteelMaterial,asphaltMaterial,claddingMaterial} from './pad-materials.js';
 function rngSeed(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
-export function buildWorld(scene){
+export function buildWorld(scene,{decodeImage=null}={}){
+const satellite=satelliteTerrain({decode:decodeImage});const earth=createEarth(scene,{satellite,decode:decodeImage});
 const before=new Set(scene.children);
 function noise(x,z){return Math.sin(x*.013+Math.sin(z*.009))*Math.cos(z*.017)*.5+Math.sin(x*.053+z*.039)*.18;}
 // Dry coastal land everywhere: the former lagoon and ocean basins were removed with the
@@ -29,12 +32,18 @@ const terrainMaterial=new THREE.MeshStandardNodeMaterial({roughness:.95});terrai
  /* clump shading: gaps between shrubs are darker (self-shadowing), strongest in scrub */
  const gaps=mix(float(1),smoothstep(0.,.55,clump).mul(.55).add(.55),scrub.mul(near.mul(.7).add(.3)));
  const grain=mix(float(1),mx_noise_float(P.mul(2.7),.18,1).mul(mx_noise_float(P.mul(9.5),.08,1)),near);
- terrainMaterial.colorNode=ground.mul(gaps).mul(grain).mul(mix(float(1),smoothstep(-.35,.35,canopy).mul(.55).add(.65),scrub));terrainMaterial.userData.baseColor=terrainMaterial.colorNode;
- terrainMaterial.roughnessNode=mix(float(.97),float(.88),sand);
- terrainMaterial.normalNode=bumpMap(clump.mul(scrub).mul(.9).add(fine.mul(.35)).add(mx_noise_float(P.mul(2.1),.25,0).mul(near)),.35);}const terrain=new THREE.Mesh(geo,terrainMaterial);const keep=[];for(let i=0;i<geo.index.count;i+=3){const ids=[geo.index.getX(i),geo.index.getX(i+1),geo.index.getX(i+2)];if(ids.every(j=>Math.abs(a.getX(j))<1400&&a.getZ(j)>-900&&a.getZ(j)<1900))continue;keep.push(...ids);}geo.setIndex(keep);const localGeo=new THREE.PlaneGeometry(3000,3000,256,256);localGeo.rotateX(-Math.PI/2);localGeo.translate(0,0,500);for(let i=0;i<localGeo.attributes.position.count;i++){const v=localGeo.attributes.position;v.setY(i,surface(v.getX(i),v.getZ(i)));}localGeo.computeVertexNormals();const patch=new THREE.Mesh(localGeo,terrainMaterial);patch.receiveShadow=true;scene.add(patch);terrain.receiveShadow=true;scene.add(terrain);
+ const mottle=mix(float(1),smoothstep(-.35,.35,canopy).mul(.55).add(.65),scrub),procedural=ground.mul(gaps).mul(grain).mul(mottle);
+ /* Satellite imagery (Sentinel-2, 10-40 m) gives the real layout and colour; the procedural layers add the
+    sub-pixel detail a 10 m texel cannot (clump shading, grain), normalised so they modulate rather than
+    tint. Water (NDWI) takes the imagery as is, glossy and flat. */
+ const water=satellite.water.mul(satellite.coverage),detail=gaps.mul(grain).mul(mottle).div(.82);
+ const imagery=mix(satellite.colour.mul(detail),satellite.colour,water);
+ terrainMaterial.colorNode=mix(procedural,imagery,satellite.coverage);terrainMaterial.userData.baseColor=terrainMaterial.colorNode;
+ terrainMaterial.roughnessNode=mix(mix(float(.97),float(.88),sand),float(.12),water);
+ terrainMaterial.normalNode=bumpMap(clump.mul(scrub).mul(.9).add(fine.mul(.35)).add(mx_noise_float(P.mul(2.1),.25,0).mul(near)).mul(float(1).sub(water)),.35);}const terrain=new THREE.Mesh(geo,terrainMaterial);const keep=[];for(let i=0;i<geo.index.count;i+=3){const ids=[geo.index.getX(i),geo.index.getX(i+1),geo.index.getX(i+2)];if(ids.every(j=>Math.abs(a.getX(j))<1400&&a.getZ(j)>-900&&a.getZ(j)<1900))continue;keep.push(...ids);}geo.setIndex(keep);const localGeo=new THREE.PlaneGeometry(3000,3000,256,256);localGeo.rotateX(-Math.PI/2);localGeo.translate(0,0,500);for(let i=0;i<localGeo.attributes.position.count;i++){const v=localGeo.attributes.position;v.setY(i,surface(v.getX(i),v.getZ(i)));}localGeo.computeVertexNormals();const patch=new THREE.Mesh(localGeo,terrainMaterial);patch.receiveShadow=true;scene.add(patch);terrain.receiveShadow=true;scene.add(terrain);
 // Low-detail far ground fills the horizon beyond the 18 km terrain; fog blends the seam.
 const farGround=new THREE.Mesh(new THREE.PlaneGeometry(160000,160000,1,1),terrainMaterial);farGround.rotation.x=-Math.PI/2;farGround.position.y=-6;scene.add(farGround);
-let cardsReady=Promise.resolve(false);
+let cardsReady=Promise.resolve(false);const flatGround=[terrain,patch,farGround];
 /* Vegetation: instanced shrub clumps near the pad and a mangrove-like canopy belt toward the horizon,
    clustered by a patch field so scrub and open ground alternate. Low-poly jittered domes with colour
    and size variation; authored approximations, not scanned plants. */
@@ -49,15 +58,18 @@ let cardsReady=Promise.resolve(false);
    else{m.compose(new THREE.Vector3(x,surface(x,z)-h*.12,z),q,new THREE.Vector3(w,h,w*(.75+rv()*.5)));c.setHex(palette[Math.floor(rv()*palette.length)]).multiplyScalar(.75+rv()*.45);}
    mesh.setMatrixAt(n,m);mesh.setColorAt(n,c);n++;}
   if(card)mesh.geometry=cards.geometry.clone(),mesh.geometry.setAttribute('cardVariant',new THREE.InstancedBufferAttribute(variant,1));
-  mesh.count=n;mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;};
+  mesh.count=n;mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);
+  /* once the satellite water masks load, drop plants that landed in lagoons or the ocean */
+  satellite.ready.then(ok=>{if(!ok)return;const zero=new THREE.Matrix4().makeScale(0,0,0),p=new THREE.Vector3();for(let i=0;i<mesh.count;i++){mesh.getMatrixAt(i,m);p.setFromMatrixPosition(m);if(satellite.waterAt(p.x,p.z)>.5)mesh.setMatrixAt(i,zero);}mesh.instanceMatrix.needsUpdate=true;});
+  return mesh;};
  const padClear=(x,z)=>Math.abs(x)<90&&z>-120&&z<200||Math.abs(x+100)<26&&z>-200&&z<1600||Math.abs(z-45)<22&&x>-430&&x<-60||x>-260&&x<-120&&z>-140&&z<-40;
- place(12000,60,1300,3,.62,-.55,[0x1f2b17,0x2c3a20,0x3a4826,0x46502c,0x2f3a24],padClear,true);
- place(1400,2500,8500,9,.75,-.05,[0x223019,0x2c3a20,0x354326,0x2a3322],()=>false);}
+ flatGround.push(place(12000,60,1300,3,.62,-.55,[0x1f2b17,0x2c3a20,0x3a4826,0x46502c,0x2f3a24],padClear,true));
+ flatGround.push(place(1400,2500,8500,9,.75,-.05,[0x223019,0x2c3a20,0x354326,0x2a3322],()=>false));}
 const concrete=concreteMaterial(),steel=paintedSteelMaterial(0x6d7276,{rust:.35,gloss:.5}),asphalt=asphaltMaterial(),cladding=claddingMaterial();
 function box(w,h,d,x,y,z,mat=concrete){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
 launchPad(scene,concrete,steel);box(20,1,1700,-100,1,680,asphalt);box(320,1,16,-250,1,45,asphalt);
 /* Launch tower: NASA LC-39 service structures (real geometry), loaded asynchronously. */
-const ready=Promise.all([loadGantry(scene).catch(error=>{console.warn(error.message);return null;}),cardsReady]).then(([tower])=>tower);
+const ready=Promise.all([loadGantry(scene).catch(error=>{console.warn(error.message);return null;}),cardsReady,satellite.ready,earth.ready]).then(([tower])=>tower);
 /* Propellant storage as at the real pads: insulated spheres on leg rings (LH2 ~20 m, LOX ~16 m), with a
    girth weld, equator walkway and ladder. */
 {const white=whitePaintMaterial(),bare=bareSteelMaterial();
@@ -91,6 +103,9 @@ function setPlateMode(on){
  for(const o of objects)if(o.name!=='plate-catcher')o.visible=!on;
  if(catchers)for(const c of catchers)c.visible=on;
 }
-return {practicalLights,setCloudShadow,cloudBase,ready,setPlateMode};
+/* Above ~12 km the planet replaces the flat local ground (dist/earth.js). */
+let globeOn=false;
+function setCameraAltitude(y,sunDirection){const on=earth.update(y,sunDirection);if(on!==globeOn){globeOn=on;for(const o of flatGround)o.visible=!on;}return on;}
+return {practicalLights,setCloudShadow,cloudBase,ready,setPlateMode,setCameraAltitude,earth};
 }
 export function skyEnvironment(weather){const w=128,h=64,data=new Uint16Array(w*h*4),top=new THREE.Color(weather.top),horizon=new THREE.Color(weather.horizon),sun=new THREE.Color(weather.sun),sd=new THREE.Vector3().fromArray(weather.sunDir).normalize();for(let y=0;y<h;y++)for(let x=0;x<w;x++){const phi=x/w*Math.PI*2,theta=(1-y/h)*Math.PI,dy=Math.cos(theta),dir=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),dy,Math.sin(theta)*Math.sin(phi));const c=dy<0?new THREE.Color(.025,.035,.02):horizon.clone().lerp(top,Math.pow(dy,.3));const highlight=Math.pow(Math.max(0,dir.dot(sd)),2000)*8;c.r+=sun.r*highlight;c.g+=sun.g*highlight;c.b+=sun.b*highlight;const i=(y*w+x)*4;data[i]=THREE.DataUtils.toHalfFloat(c.r);data[i+1]=THREE.DataUtils.toHalfFloat(c.g);data[i+2]=THREE.DataUtils.toHalfFloat(c.b);data[i+3]=THREE.DataUtils.toHalfFloat(1);}const texture=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;return texture;}

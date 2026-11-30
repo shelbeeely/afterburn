@@ -1,0 +1,49 @@
+{
+ "scene": "S2A_17RNM_20180104_0_L2A",
+ "source": "Copernicus Sentinel-2 L2A via Earth Search (AWS Open Data)",
+ "centre_lonlat": [
+  -80.6041,
+  28.6083
+ ],
+ "tiles": {
+  "near": {
+   "file": "near.webp",
+   "water": "water-near.bin.gz",
+   "extent_m": 10240,
+   "metres_per_pixel": 10.0,
+   "water_fraction": 0.5356426239013672
+  },
+  "far": {
+   "file": "far.webp",
+   "water": "water-far.bin.gz",
+   "extent_m": 40960,
+   "metres_per_pixel": 40.0,
+   "water_fraction": 0.7136068344116211
+  },
+  "regional": {
+   "file": "regional.webp",
+   "extent_m": 163840,
+   "metres_per_pixel": 160.0,
+   "water_fraction": 0.7523031234741211,
+   "scenes": [
+    "S2A_17RNM_20180104_0_L2A",
+    "S2B_17RMM_20180218_1_L2A",
+    "S2B_17RML_20180218_1_L2A",
+    "S2A_17RMN_20180104_0_L2A",
+    "S2A_17RNL_20180322_0_L2A",
+    "S2A_17RNN_20180315_0_L2A",
+    "S2B_17RPL_20180225_0_L2A",
+    "S2A_17RPM_20180302_0_L2A",
+    "S2A_17RPN_20180302_0_L2A",
+    "S2B_17RNM_20180218_1_L2A"
+   ]
+  }
+ },
+ "utm": {
+  "crs": "EPSG:32617",
+  "centre": [
+   538705.275909994,
+   3164653.903778761
+  ]
+ }
+}

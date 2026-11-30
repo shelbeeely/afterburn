@@ -6,6 +6,8 @@ set -u
 cd "$(dirname "$0")/../.."
 out=${1:?usage: capture.sh <outdir>}; mkdir -p "$out"; status=0
 run(){ local name=$1; shift; if ! env "$@" >"$out/$name.log" 2>&1; then echo "FAIL $name (see $out/$name.log)"; status=1; fi; }
+# Satellite terrain tiles for the Node raster tests (raw sidecars outside dist/).
+python3 scripts/terrain/raw.py "$out/satellite-raw" && export AFTERBURN_SATELLITE_RAW="$out/satellite-raw"
 for v in ${AFTERBURN_VEHICLES:-falcon9 shuttle-discovery}; do for t in ${AFTERBURN_TIMES:-2.5 12}; do
   run "cinema-$v-$t" AFTERBURN_VEHICLE=$v AFTERBURN_TIME=$t AFTERBURN_FRAME_OUTPUT="$out/cinema-$v-$t" npm run validate:cinema
 done; done

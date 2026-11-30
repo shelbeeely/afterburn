@@ -60,7 +60,7 @@ export const CAMERAS={
  stageTracker:{kind:'track',position:o=>[2600+o*2,8,5600],mount:{omega:2.2,maxRate:6,maxAccel:8,drift:.0003,jitter:.000012},
   /* framing loosens around separation so both bodies stay in shot, then tightens on the upper stage */
   focal:(v,aspect,s)=>focalForFraming(v.height*(3+9*Math.exp(-Math.pow((s.sinceSeparation-1.5)/2.5,2))),s.distance,aspect),maxFocal:4000},
- onboard:{kind:'onboard',focal:()=>14}
+ onboard:{kind:'onboard',focal:()=>20}
 };
 
 // Event-driven cut list (seconds of flight time). Failures keep their own cameras in app.js.
@@ -83,10 +83,15 @@ export class BroadcastDirector{
   if(cut){this.shot=name;this.mount=spec.kind==='track'?new TrackingMount({...spec.mount,seed:this.seed+name.length*977}):null;}
   let focal;
   if(spec.kind==='onboard'){
-   /* parented to the vehicle: on the body near the top, looking aft along it past the engines */
-   const side=new THREE.Vector3(0,0,1).cross(v.direction).normalize();if(side.lengthSq()<1e-6)side.set(1,0,0);
-   this.position.copy(v.position).addScaledVector(v.direction,v.height*.62).addScaledVector(side,2.6);this.look.copy(v.position).addScaledVector(v.direction,-v.height*.2).addScaledVector(side,1.2);
-   cam.up.copy(v.direction);focal=spec.focal();
+   /* Parented to the vehicle: mounted 0.6 m off the second stage's skin, looking aft past the stage and
+      engines, tilted outward so the body runs down one side of the frame and the plume and Earth fill the
+      rest. After staging the operator's preset favours Earth (more outward tilt). */
+   const side=new THREE.Vector3(0,0,1).cross(v.direction);if(side.lengthSq()<1e-6)side.set(1,0,0);side.normalize();
+   const tangent=new THREE.Vector3().crossVectors(v.direction,side).normalize(),r=v.radius??1.9;
+   const since=flight.separationTime!=null?flight.time-flight.separationTime:-1,tilt=(since>=0?35:12)*D2R;
+   this.position.copy(v.position).addScaledVector(v.direction,v.height*.66).addScaledVector(side,r+.6);
+   const aim=v.direction.clone().negate().multiplyScalar(Math.cos(tilt)).addScaledVector(side,Math.sin(tilt));this.look.copy(this.position).addScaledVector(aim,100);
+   cam.up.copy(tangent);focal=spec.focal();
   }else{
    cam.up.set(0,1,0);this.position.fromArray(spec.position(this.offset));
    const distance=this.position.distanceTo(target),since=flight.separationTime!=null?flight.time-flight.separationTime:99;

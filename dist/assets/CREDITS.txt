@@ -16,3 +16,9 @@ Derived locally by scripts/prepare-pad-gantry.py from sources/nasa-gantry.glb: D
 
 Pre-rendered ground plates (dist/assets/plates/)
 Baked offline by scripts/plates/bake-plates.py (Blender 4.3.2 Cycles) from the simulator's own static world (scripts/plates/export-scene.mjs, including the NASA LC-39 geometry above). Surface textures used in the bake are CC0 scans from ambientCG (https://ambientcg.com, CC0 1.0): Concrete034, Asphalt031, PaintedMetal006, Rust009, Metal029, Grass004, Ground037. Vegetation is procedurally generated in the bake. Plates are images of an illustrative site, not photographs of a real pad.
+
+Satellite imagery (dist/assets/satellite/)
+Contains modified Copernicus Sentinel data (2017-2018), processed by ESA. Sentinel-2 L2A scenes accessed via Earth Search on AWS Open Data (scripts/terrain/fetch-satellite.py lists the scenes): true-colour bands resampled to 10/40/160 m tiles centred on Launch Complex 39A, water masks from NDWI (B03/B08), offshore water in the regional mosaic replaced by a uniform ocean colour.
+
+Earth textures (dist/assets/earth/)
+NASA Blue Marble imagery, as distributed with the three.js examples (textures/planets: earth_day_4096.jpg, earth_bump_roughness_clouds_4096.jpg). NASA imagery is not copyrighted; no endorsement implied.
