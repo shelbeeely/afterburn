@@ -38,7 +38,7 @@ export function createEarth(scene,{site=[-80.6041,28.6083],satellite=null,base=n
  const view=normalize(positionWorld.sub(cameraPosition)),normal=normalize(positionWorld.sub(vec3(centre.x,centre.y,centre.z)));
  const rim=pow(float(1).sub(clamp(dot(view.negate(),normal),0,1)),float(4)),lit=clamp(dot(normal,sunDir).mul(.8).add(.35),0,1);
  shell.colorNode=vec3(.32,.55,1).mul(rim).mul(lit).mul(1.6);shell.fog=false;
- const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS+60000,192,96),shell);atmosphere.position.copy(centre);atmosphere.frustumCulled=false;atmosphere.visible=false;atmosphere.renderOrder=2;scene.add(atmosphere);
+ const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS+60000,192,96),shell);atmosphere.position.copy(centre);atmosphere.frustumCulled=false;atmosphere.visible=false;atmosphere.name='earth-atmosphere';atmosphere.renderOrder=2;scene.add(atmosphere);
  const loader=new THREE.TextureLoader();
  const load=async(name,node,srgb)=>{const href=new URL(name,base).href,t=decode?await decode(href):await loader.loadAsync(href);t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.wrapS=THREE.RepeatWrapping;t.wrapT=THREE.ClampToEdgeWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;node.value=t;};
  const ready=Promise.all([load('earth-day.jpg',day,true),load('earth-bump-roughness-clouds.jpg',brc,false)]).then(()=>true).catch(error=>{console.warn('Earth textures unavailable:',error?.message??error);return false;});
