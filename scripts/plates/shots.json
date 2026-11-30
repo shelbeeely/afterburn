@@ -1,5 +1,6 @@
 {
- "_doc": "Plate shots baked by bake-all.sh and the Bake plates workflow. camera x uses the offset o (dist/app.js shotOffset); grassCenter is where the bake scatters grass (default: the camera).",
- "liftoff":  {"camera": "180+o*.25,20,330", "look": "0,28,0", "lon": "-30,30", "lat": "-25,22", "ppd": 30},
- "tracking": {"camera": "1200+o,110,1200", "look": "0,40,0", "lon": "-8,8", "lat": "-10,10", "ppd": 90, "grassCenter": "0,0", "grassRadius": 320}
+ "_doc": "Plate shots baked by bake-all.sh and the Bake plates workflow; one per fixed-position camera in dist/camera-rig.js (CAMERAS). camera x uses the offset o (dist/app.js shotOffset). lon/lat cover phone and desktop framing; ppd matches the lens. grassCenter is where the bake scatters grass (default: the camera).",
+ "liftoff":        {"camera": "180+o*.25,20,330", "look": "0,28,0", "lon": "-30,30", "lat": "-25,22", "ppd": 30},
+ "engineCloseup":  {"camera": "95+o*.05,7,135",   "look": "0,15,0", "lon": "-7,7",   "lat": "-6,10",  "ppd": 140, "grassCenter": "0,0", "grassRadius": 260},
+ "liftoffTracker": {"camera": "900+o,12,1100",    "look": "0,40,0", "lon": "-8,16",  "lat": "-6,14",  "ppd": 60,  "grassCenter": "0,0", "grassRadius": 320}
 }

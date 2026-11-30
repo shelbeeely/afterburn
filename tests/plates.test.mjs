@@ -11,3 +11,9 @@ test('plate projection round-trips direction <-> uv and matches the bake basis (
 test('plate depth survives the 16-bit log encoding within 0.02% from 1 m to 20 km',()=>{
  for(const d of [1,12.5,48,384,1600,20000]){const [r,g]=encodePlateDepth(d,manifest);const back=decodePlateDepth(r,g,manifest);assert(Math.abs(back-d)/d<2e-4,[d,back]);}
 });
+test('every plate shot sits exactly at its broadcast rig camera for each baked offset',async()=>{
+ const fs=await import('node:fs'),{CAMERAS}=await import('../dist/camera-rig.js');
+ const shots=JSON.parse(fs.readFileSync(new URL('../scripts/plates/shots.json',import.meta.url),'utf8')),rig={liftoff:'padOverview',engineCloseup:'engineCloseup',liftoffTracker:'liftoffTracker'};
+ for(const [name,s] of Object.entries(shots)){if(name.startsWith('_'))continue;assert(rig[name],'plate shot '+name+' maps to a rig camera');
+  for(const o of [-90,0,90]){const baked=s.camera.split(',').map(e=>Function('o','return '+e)(o));assert.deepEqual(baked,CAMERAS[rig[name]].position(o),name+' offset '+o);}}
+});
