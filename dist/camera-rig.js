@@ -45,6 +45,10 @@ export class TrackingMount{
 export function directionFromAngles(yaw,pitch,out=new THREE.Vector3()){return out.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));}
 
 // Camera roles. position(o) uses the launch's random camera offset o (baked plate offsets: -90, 0, 90).
+// Manual exposure per camera, in EV relative to the weather preset's base exposure: each operator sets
+// the iris for what fills their frame (the engine close-up is mostly plume and lit steam; long-lens
+// trackers see bright sky and plume). White balance is fixed (no auto white balance anywhere).
+export const CAMERA_EV={padOverview:0,engineCloseup:-.7,liftoffTracker:-.3,ascentTracker:-.45,stageTracker:-.45,onboard:.2};
 export const CAMERAS={
  padOverview:{kind:'fixed',position:o=>[180+o*.25,20,330],focal:(v,aspect)=>focalForFraming(Math.max(v.height*2.2,165),380,aspect),look:v=>[-10,Math.max(v.height*.55,55),0]}, /* rocket, 107 m tower and exhaust */
  engineCloseup:{kind:'fixed',position:o=>[95+o*.05,7,135],focal:(v,aspect)=>focalForFraming(30,165,aspect),look:()=>[0,15,0]}, /* engines and mount; the vehicle rises out of frame */
@@ -70,7 +74,7 @@ export function shotFor(flight){
 }
 
 export class BroadcastDirector{
- constructor(camera,{seed=1}={}){this.camera=camera;camera.filmGauge=FILM_GAUGE;this.seed=seed;this.shot=null;this.mount=null;this.logFocal=Math.log(50);this.offset=0;this.position=new THREE.Vector3();this.look=new THREE.Vector3();this.lastCut=0;}
+ constructor(camera,{seed=1}={}){this.camera=camera;camera.filmGauge=FILM_GAUGE;this.seed=seed;this.shot=null;this.mount=null;this.logFocal=Math.log(50);this.ev=0;this.offset=0;this.position=new THREE.Vector3();this.look=new THREE.Vector3();this.lastCut=0;}
  reset(offset=0,seed=this.seed){this.offset=offset;this.seed=seed;this.shot=null;}
  // state: {flight, vehicle:{position(Vector3), direction(Vector3), height}, aspect}
  update(dt,{flight,vehicle,aspect,force=null}){
@@ -94,6 +98,8 @@ export class BroadcastDirector{
   /* zoom is smoothed on its own, in log focal length (a zoom servo), and snaps on cuts */
   const lf=Math.log(Math.max(6,focal));this.logFocal=cut?lf:this.logFocal+(lf-this.logFocal)*(1-Math.exp(-dt/1.2));
   cam.position.copy(this.position);cam.setFocalLength(Math.exp(this.logFocal));cam.lookAt(this.look);cam.updateProjectionMatrix();
-  return {shot:name,cut,focal:Math.exp(this.logFocal)};
+  /* the operator eases the iris to the camera's setting over ~1.5 s; a cut arrives already set */
+  const ev=CAMERA_EV[name]??0;this.ev=cut?ev:this.ev+(ev-this.ev)*(1-Math.exp(-dt/1.5));
+  return {shot:name,cut,focal:Math.exp(this.logFocal),ev:this.ev};
  }
 }
