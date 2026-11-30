@@ -24,7 +24,7 @@
    "file": "regional.webp",
    "extent_m": 163840,
    "metres_per_pixel": 160.0,
-   "water_fraction": 0.7523031234741211,
+   "water_fraction": 0.6815862655639648,
    "scenes": [
     "S2A_17RNM_20180104_0_L2A",
     "S2B_17RMM_20180218_1_L2A",

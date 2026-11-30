@@ -66,6 +66,40 @@ def pbr(mat,asset,scale,tint=None,rough_mul=1.,metal=None,mix_asset=None,mix_sca
  if nor:nm=nodes.new('ShaderNodeNormalMap');links.new(nor.outputs['Color'],nm.inputs['Color']);links.new(nm.outputs[0],bsdf.inputs['Normal'])
  if metal is not None:bsdf.inputs['Metallic'].default_value=metal
  return bsdf
+SAT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','dist','assets','satellite')
+def satellite_terrain(mat):
+ """Ground colour from the live renderer's Sentinel-2 tiles (dist/satellite-terrain.js), mapped by world
+ position (Blender x = east, y = north), near tile over far; the grass scan adds sub-pixel detail and
+ water (tile alpha, NDWI) is glossy. Matches the live satellite ground so plates and live views agree."""
+ mat.use_nodes=True;nt=mat.node_tree;N,L=nt.nodes,nt.links;N.clear()
+ out=N.new('ShaderNodeOutputMaterial');bsdf=N.new('ShaderNodeBsdfPrincipled');L.new(bsdf.outputs[0],out.inputs[0])
+ coord=N.new('ShaderNodeTexCoord');sep=N.new('ShaderNodeSeparateXYZ');L.new(coord.outputs['Object'],sep.inputs[0])
+ def math(op,a,b=None):
+  m=N.new('ShaderNodeMath');m.operation=op
+  for k,v in enumerate((a,b)):
+   if v is None:continue
+   if isinstance(v,(int,float)):m.inputs[k].default_value=v
+   else:L.new(v,m.inputs[k])
+  return m.outputs[0]
+ layers=[]
+ for name,ext in (('far',40960),('near',10240)):
+  u=math('ADD',math('DIVIDE',sep.outputs['X'],ext),.5);v=math('ADD',math('DIVIDE',sep.outputs['Y'],ext),.5)
+  uv=N.new('ShaderNodeCombineXYZ');L.new(u,uv.inputs[0]);L.new(v,uv.inputs[1])
+  img=N.new('ShaderNodeTexImage');img.image=bpy.data.images.load(os.path.join(SAT,name+'.webp'),check_existing=True);img.extension='EXTEND';img.interpolation='Cubic';L.new(uv.outputs[0],img.inputs[0])
+  edge=math('MAXIMUM',math('ABSOLUTE',math('SUBTRACT',u,.5)),math('ABSOLUTE',math('SUBTRACT',v,.5)))
+  w=N.new('ShaderNodeMapRange');w.interpolation_type='SMOOTHSTEP';w.inputs['From Min'].default_value=.38;w.inputs['From Max'].default_value=.5;w.inputs['To Min'].default_value=1;w.inputs['To Max'].default_value=0;L.new(edge,w.inputs['Value'])
+  layers.append((img,w.outputs[0]))
+ (far,_),(near,wn)=layers
+ col=N.new('ShaderNodeMix');col.data_type='RGBA';L.new(wn,col.inputs['Factor']);L.new(far.outputs['Color'],col.inputs[6]);L.new(near.outputs['Color'],col.inputs[7])
+ water=N.new('ShaderNodeMix');L.new(wn,water.inputs['Factor']);L.new(far.outputs['Alpha'],water.inputs[2]);L.new(near.outputs['Alpha'],water.inputs[3])
+ grass=tex(N,L,'Grass004','Color',coord,2.5,False);bw=N.new('ShaderNodeRGBToBW');L.new(grass.outputs['Color'],bw.inputs[0])
+ detail=math('MULTIPLY',bw.outputs[0],2.6) # grass scan luminance normalised to ~1: modulation, not tint
+ det=N.new('ShaderNodeMix');det.data_type='RGBA';det.blend_type='MULTIPLY';L.new(math('SUBTRACT',1,water.outputs[0]),det.inputs['Factor']);L.new(col.outputs[2],det.inputs[6])
+ dv=N.new('ShaderNodeCombineXYZ');[L.new(detail,dv.inputs[k]) for k in range(3)];L.new(dv.outputs[0],det.inputs[7])
+ L.new(det.outputs[2],bsdf.inputs['Base Color'])
+ r=N.new('ShaderNodeMix');L.new(water.outputs[0],r.inputs['Factor']);r.inputs[2].default_value=.95;r.inputs[3].default_value=.12;L.new(r.outputs[0],bsdf.inputs['Roughness'])
+ bsdf.inputs['Specular IOR Level'].default_value=.15
+ return bsdf
 def plain(mat,color,rough,metal=0.):
  mat.use_nodes=True;bsdf=mat.node_tree.nodes.get('Principled BSDF');bsdf.inputs['Base Color'].default_value=(*color,1);bsdf.inputs['Roughness'].default_value=rough;bsdf.inputs['Metallic'].default_value=metal
 for obj in list(scene.objects):
@@ -77,7 +111,7 @@ for obj in list(scene.objects):
  elif tag=='asphalt':pbr(mat,'Asphalt031',4)
  elif tag=='painted-steel':pbr(mat,'PaintedMetal006',2,tint=(1.1,1.12,1.1),mix_asset='Rust009',mix_scale=.08,mix_amount=.1,desaturate=True)
  elif tag=='bare-steel':pbr(mat,'Metal029',1.5,metal=1.)
- elif tag=='terrain':t=pbr(mat,'Grass004',2.5,mix_asset='Ground037',mix_scale=.012,mix_amount=.3,tint=(.24,.29,.16),rough_mul=3.)  # matches the self-shadowed grass carpet's effective albedo;t.inputs['Specular IOR Level'].default_value=.15  # vegetation canopy: no glossy sky sheen
+ elif tag=='terrain':t=satellite_terrain(mat)
  elif tag=='white-paint':plain(mat,(.78,.78,.74),.32)
  elif tag=='rubber':plain(mat,(.02,.02,.02),.9)
  elif tag=='grating':plain(mat,(.25,.26,.27),.6,.8)
@@ -115,6 +149,7 @@ from foliage import palmetto,variant_seed,leaf_material,CARD_FRAME
 CARD_GROUND_V=.18;palm_mat=leaf_material();palms={}
 for k,inst in enumerate(json.load(open(os.path.join(WORLD,'instances.json')))):
  m=inst['matrix'];x,y,z=m[12],m[13],m[14];sx=math.hypot(m[0],m[1],m[2]);sy=math.hypot(m[4],m[5],m[6])
+ if sx<1e-6:continue  # removed by the live scene's water mask (lagoons, ocean)
  if 'variant' in inst:
   v=int(inst['variant'])
   if v not in palms:palms[v]=palmetto(variant_seed(v));palms[v].materials.append(palm_mat)
@@ -136,7 +171,19 @@ dist_cam.inputs[1].default_value[2]=0;flat=N.new('ShaderNodeVectorMath');flat.op
 lt=N.new('FunctionNodeCompare');lt.data_type='FLOAT';lt.operation='LESS_THAN';lt.inputs['B'].default_value=float(opt.get('grassRadius','260'))
 L.new(pos.outputs[0],flat.inputs[0]);L.new(flat.outputs[0],dist_cam.inputs[0]);L.new(dist_cam.outputs['Value'],lt.inputs['A'])
 dist=N.new('GeometryNodeDistributePointsOnFaces');dist.inputs['Density'].default_value=float(opt.get('grass','6'))
-L.new(lt.outputs['Result'],dist.inputs['Selection'])
+# Grass only where the satellite tile shows vegetation: not water, not bright hardstand, gravel or roads.
+sat_img=bpy.data.images.load(os.path.join(SAT,'near.webp'),check_existing=True)
+sp=N.new('ShaderNodeSeparateXYZ');L.new(pos.outputs[0],sp.inputs[0])
+uu=N.new('ShaderNodeMath');uu.operation='MULTIPLY_ADD';uu.inputs[1].default_value=1/10240;uu.inputs[2].default_value=.5;L.new(sp.outputs['X'],uu.inputs[0])
+vv=N.new('ShaderNodeMath');vv.operation='MULTIPLY_ADD';vv.inputs[1].default_value=1/10240;vv.inputs[2].default_value=.5;L.new(sp.outputs['Y'],vv.inputs[0])
+suv=N.new('ShaderNodeCombineXYZ');L.new(uu.outputs[0],suv.inputs[0]);L.new(vv.outputs[0],suv.inputs[1])
+gimg=N.new('GeometryNodeImageTexture');gimg.inputs['Image'].default_value=sat_img;gimg.extension='EXTEND';L.new(suv.outputs[0],gimg.inputs['Vector'])
+lum=N.new('FunctionNodeSeparateColor');L.new(gimg.outputs['Color'],lum.inputs[0])  # green channel: dark in vegetation, bright in hardstand
+veg=N.new('FunctionNodeCompare');veg.data_type='FLOAT';veg.operation='LESS_THAN';veg.inputs['B'].default_value=.2;L.new(lum.outputs['Green'],veg.inputs['A'])
+dry=N.new('FunctionNodeCompare');dry.data_type='FLOAT';dry.operation='LESS_THAN';dry.inputs['B'].default_value=.5;L.new(gimg.outputs['Alpha'],dry.inputs['A'])
+both=N.new('FunctionNodeBooleanMath');both.operation='AND';L.new(veg.outputs[0],both.inputs[0]);L.new(dry.outputs[0],both.inputs[1])
+sel=N.new('FunctionNodeBooleanMath');sel.operation='AND';L.new(lt.outputs['Result'],sel.inputs[0]);L.new(both.outputs[0],sel.inputs[1])
+L.new(sel.outputs[0],dist.inputs['Selection'])
 inst=N.new('GeometryNodeInstanceOnPoints');oi=N.new('GeometryNodeObjectInfo');oi.inputs['Object'].default_value=grass
 rot=N.new('FunctionNodeRandomValue');rot.data_type='FLOAT_VECTOR';rot.inputs['Max'].default_value=(0,0,6.28)
 scl=N.new('FunctionNodeRandomValue');scl.inputs['Min'].default_value=.6;scl.inputs['Max'].default_value=1.6

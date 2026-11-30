@@ -20,6 +20,8 @@ SCENE='S2A_17RNM_20180104_0_L2A'  # 0.18 % cloud, full coverage of the area (adj
 BASE='https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/17/R/NM/2018/1/'+SCENE+'/'
 PAD=(-80.6041,28.6083)  # LC-39A, lon/lat
 OUT='dist/assets/satellite';os.makedirs(OUT,exist_ok=True)
+def srgb8(refl):
+ c=np.clip(refl,0,1);return (np.where(c<=.0031308,c*12.92,1.055*np.power(c,1/2.4)-.055)*255+.5).astype(np.uint8)
 def read(asset,half,size,resampling):
  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR'):
   with rasterio.open(BASE+asset) as src:
@@ -27,7 +29,11 @@ def read(asset,half,size,resampling):
    return src.read(window=from_bounds(x-half,y-half,x+half,y+half,src.transform),out_shape=(src.count,size,size),boundless=True,fill_value=0,resampling=resampling),(x,y,str(src.crs))
 meta={'scene':SCENE,'source':'Copernicus Sentinel-2 L2A via Earth Search (AWS Open Data)','centre_lonlat':PAD,'tiles':{}}
 for name,extent in [('near',10240),('far',40960)]:
- rgb,(x,y,crs)=read('TCI.tif',extent/2,1024,Resampling.average)
+ # Albedo from the calibrated surface-reflectance bands (B04/B03/B02 = reflectance x 10000), not the TCI
+ # product (linear 0-0.2 reflectance stretched to 0-255 and clipped), stored sRGB-encoded so renderers
+ # decoding sRGB get true albedo. Bright concrete and sand keep their real reflectance.
+ bands=[read(b,extent/2,1024,Resampling.average) for b in ('B04.tif','B03.tif','B02.tif')];x,y,crs=bands[0][1]
+ rgb=srgb8(np.stack([b[0][0] for b in bands])/10000.)
  g,_=read('B03.tif',extent/2,1024,Resampling.average);n,_=read('B08.tif',extent/2,1024,Resampling.average)
  g=g[0].astype(np.float32);n=n[0].astype(np.float32);ndwi=(g-n)/np.maximum(g+n,1)
  water=(np.clip((ndwi-.0)/.15,0,1)*255).astype(np.uint8)  # soft edge between NDWI 0 and 0.15
@@ -46,13 +52,15 @@ REGIONAL=['17/R/NM/2018/1/S2A_17RNM_20180104_0_L2A','17/R/MM/2018/2/S2B_17RMM_20
  '17/R/PL/2018/2/S2B_17RPL_20180225_0_L2A','17/R/PM/2018/3/S2A_17RPM_20180302_0_L2A','17/R/PN/2018/3/S2A_17RPN_20180302_0_L2A','17/R/NM/2018/2/S2B_17RNM_20180218_1_L2A']
 ext,size=163840,1024;cx,cy=meta['utm']['centre'];dst_t=from_origin(cx-ext/2,cy+ext/2,ext/size,ext/size);mosaic=np.zeros((3,size,size),np.uint8)
 for key in REGIONAL:
- url='https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/'+key+'/TCI.tif';tmp=np.zeros_like(mosaic)
- with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR'):
-  with rasterio.open(url) as src:
-   for b in range(3):reproject(rasterio.band(src,b+1),tmp[b],dst_transform=dst_t,dst_crs=meta['utm']['crs'],src_nodata=0,dst_nodata=0,resampling=Resampling.average)
+ refl=np.zeros((3,size,size),np.float32)
+ for k,band in enumerate(('B04.tif','B03.tif','B02.tif')):
+  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR'):
+   with rasterio.open('https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/'+key+'/'+band) as src:
+    reproject(rasterio.band(src,1),refl[k],dst_transform=dst_t,dst_crs=meta['utm']['crs'],src_nodata=0,dst_nodata=0,resampling=Resampling.average)
+ tmp=np.where(refl>0,srgb8(refl/10000.),0).astype(np.uint8)
  empty=mosaic.sum(0)==0;mosaic[:,empty]=tmp[:,empty];print('regional',key.split('/')[-1],'filled',round(float((mosaic.sum(0)>0).mean()),3))
 rgb=np.moveaxis(mosaic,0,-1).astype(np.float32);r,g,b=rgb[...,0],rgb[...,1],rgb[...,2]
-covered=mosaic.sum(0)>0;water=((b+g>1.6*r)&(r<70))|~covered
+covered=mosaic.sum(0)>0;water=((b+g>1.6*r)&(r<60))|~covered
 # Offshore, scenes differ in glint and turbidity and Sentinel-2 stops imaging: keep real coastal water
 # within ~6 km of land, then blend to one deep-ocean colour sampled from the pad scene's offshore water.
 from PIL import ImageFilter

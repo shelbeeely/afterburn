@@ -8,7 +8,10 @@ import fs from 'node:fs';import path from 'node:path';
 globalThis.fetch=async input=>new Response(fs.readFileSync(new URL(String(input))));
 const T=await import('../../dist/vendor/three.webgpu.js');const {buildWorld}=await import('../../dist/scene-world.js');
 const out=process.argv[2];if(!out)throw new Error('usage: export-scene.mjs <outdir>');fs.mkdirSync(out,{recursive:true});
-const scene=new T.Scene(),world=buildWorld(scene);if(!await world.ready)throw new Error('launch tower asset failed to load');scene.updateMatrixWorld(true);
+/* Node cannot decode the satellite WebP tiles; a stub lets the world finish loading so the water masks
+   still remove plants from lagoons, exactly as in the live scene. */
+const stub=async()=>{const t=new T.DataTexture(new Uint8Array(4),1,1);t.needsUpdate=true;return t;};
+const scene=new T.Scene(),world=buildWorld(scene,{decodeImage:stub});if(!await world.ready)throw new Error('launch tower asset failed to load');scene.updateMatrixWorld(true);
 
 const groups=new Map(),instances=[],normalMatrix=new T.Matrix3(),v=new T.Vector3(),m=new T.Matrix4(),c=new T.Color();
 scene.traverse(o=>{
