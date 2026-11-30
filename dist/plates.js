@@ -23,11 +23,8 @@ export function plateDirection(u,v,manifest){
 export function decodePlateDepth(r8,g8,manifest){const q=(r8*256+g8)/65535;return manifest.near*Math.pow(manifest.far/manifest.near,q);}
 export function encodePlateDepth(distance,manifest){const q=Math.round(Math.log2(distance/manifest.near)/Math.log2(manifest.far/manifest.near)*65535);return [q>>8,q&255];}
 
-// Plate radiance to live scene units. The bake's sun and sky are physical while the live scene's
-// lights are authored, so this factor makes sunlit white paint on the plate (storage tanks) match the
-// live vehicle's sunlit white body in the same frame (measured from frames, see README). The live sun
-// is itself dim relative to its sky; this matches the composite, not photometric truth.
-export const PLATE_CALIBRATION=1.1;
+// Plate radiance to live scene units: the ratio of the live sun to the bake's sun (dist/lighting.js).
+import {PLATE_CALIBRATION} from './lighting.js';export {PLATE_CALIBRATION};
 const MAX_LIGHTS=4;
 
 export class PlateLayer{

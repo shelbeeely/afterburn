@@ -19,9 +19,13 @@ def b(x,y,z):return Vector((x,-z,y))
 PRESETS=[('coastal dawn',0xffd2a2,(-.6,.12,-.75),.52),('clear afternoon',0xfff2d6,(-.45,.65,-.5),.28),
  ('marine layer',0xe5e5d9,(-.5,.4,-.6),.74),('twilight',0xffb58e,(-.8,.035,-.6),.42),('night',0x8ca9d6,(-.6,.3,-.6),.38)]
 name,suncol,sundir,cover=PRESETS[int(opt['preset'])]
-# Relative sun and sky levels mirrored from dist/app.js (sun.intensity per preset, weather.ambient), normalised
-# to clear afternoon, so each plate keeps the live preset's sun:sky balance and absolute level.
-LIVE_SUN=[3.2,3.2,1.5,3.2,.5][int(opt['preset'])]/3.2;LIVE_SKY=[1.4,2,1.4,.8,.23][int(opt['preset'])]/2
+# Light levels matching the live scene (dist/lighting.js). The sun is BAKE_SUN scaled like the live preset
+# sun. Sky strength per preset gives the same sky:sun irradiance ratio as the live scene's sky fill
+# (environment map + reduced hemisphere light): live sky fill on a horizontal surface
+# (0.518, 0.576, 0.857, 0.292, 0.042) over live sun (5.12, 5.12, 2.4, 5.12, 0.8), times this bake's sun,
+# divided by the Nishita sky's measured horizontal irradiance at strength 1 (4.67, 8.49, 8.51, 2.25, 7.15).
+BAKE_SUN=6.5;LIVE_SUN=[1,1,1.5/3.2,1,.5/3.2][int(opt['preset'])]
+SKY_STRENGTH=[.1407,.0861,.1279,.1645,.00746][int(opt['preset'])]
 def srgb(h):
  c=[((h>>16)&255)/255,((h>>8)&255)/255,(h&255)/255];return [x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in c]
 
@@ -148,9 +152,9 @@ world=bpy.data.worlds.new('sky');scene.world=world;world.use_nodes=True;wn=world
 sky=wn.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_disc=False
 sky.sun_elevation=math.asin(max(.01,d.y));sky.sun_rotation=math.atan2(bd.x,bd.y)*-1+math.pi/2  # sky only; the sun lamp carries direct light
 sky.air_density=1.;sky.dust_density=.5+cover
-world.node_tree.links.new(sky.outputs[0],bg.inputs[0]);bg.inputs[1].default_value=.35*LIVE_SKY
+world.node_tree.links.new(sky.outputs[0],bg.inputs[0]);bg.inputs[1].default_value=SKY_STRENGTH
 sun=bpy.data.objects.new('sun',bpy.data.lights.new('sun','SUN'));scene.collection.objects.link(sun)
-sun.data.energy=6.5*max(.05,d.y)**.3*LIVE_SUN;sun.data.color=srgb(suncol);sun.data.angle=math.radians(.53)
+sun.data.energy=BAKE_SUN*LIVE_SUN;sun.data.color=srgb(suncol);sun.data.angle=math.radians(.53)
 sun.rotation_euler=(-bd).to_track_quat('-Z','Y').to_euler()
 
 # ---------- camera ----------
