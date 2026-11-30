@@ -11,6 +11,17 @@ smoke.update(0,flight,weather);post.uniforms.smokeFrame.value=smoke.frame;post.u
 const pixels=await capture('cinema',true);let bright=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]>235&&pixels[i+1]>220&&pixels[i+2]>190)bright++;
 if(definition.id==='falcon9'&&!view.falconReady)throw new Error('Authored Falcon asset failed to load');if(definition.orbiter&&!view.nasaReady)throw new Error('NASA Shuttle geometry failed to load');console.log({vehicle:definition.id,nasaReady:view.nasaReady,falconReady:view.falconReady,bankFrame:smoke.frame,opacity:smoke.opacity,bright,errors});if(errors.length||bright<10)throw new Error('Launch scene must contain bright visible exhaust with no GPU errors');
 
+if(process.env.AFTERBURN_MOTION){
+ /* Shutter motion blur: a 0.6 degree pan within one 1/30 s frame must smear ground detail when the shutter
+    is open (1/120 s) and leave it sharp when the shutter is closed. Uses a fixed frame clock. */
+ const realNow=performance.now.bind(performance);let clock=realNow();performance.now=()=>clock;
+ const energy=img=>{let e=0;for(let y=Math.floor(H*.6);y<H-1;y++)for(let x=1;x<W-1;x++){const k=(y*W+x)*4;e+=Math.abs(img[k+1]-img[k+5]); /* horizontal gradients: what a horizontal pan smears */}return e;};
+ const pan=async shutter=>{post.uniforms.shutter.value=shutter;post.uniforms.motionReset.value=1;const q=camera.quaternion.clone();clock+=33.3;await capture('pan-start',true);camera.rotateY(-.0105);camera.updateMatrixWorld();clock+=33.3;const img=await capture(shutter?'pan-blur':'pan-sharp',true);camera.quaternion.copy(q);camera.updateMatrixWorld();return energy(img);};
+ const sharp=await pan(0),blurred=await pan(1/120);performance.now=realNow;post.uniforms.shutter.value=1/120;
+ console.log({motionSharpEnergy:sharp,motionBlurredEnergy:blurred});
+ if(!(blurred<sharp*.8))throw new Error('Camera pan did not produce shutter motion blur: '+JSON.stringify({sharp,blurred}));
+ console.log('PASS: shutter motion blur follows camera movement.');
+}
 if(globalThis.__plateLayer){
  /* Plate depth regression: at plate-covered pixels away from the vehicle, the depth buffer must hold the
     plate's baked distance along that pixel's ray (so live volumes and the vehicle occlude correctly).

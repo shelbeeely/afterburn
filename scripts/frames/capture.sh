@@ -14,6 +14,7 @@ if [ -f dist/assets/plates/liftoff-1-0/plate.json ]; then
   rm -rf "$out/plate-src"; cp -r dist/assets/plates/liftoff-1-0 "$out/plate-src"; python3 scripts/plates/raw.py "$out/plate-src"
   run cinema-plate AFTERBURN_PLATE="$out/plate-src" AFTERBURN_VEHICLE=falcon9 AFTERBURN_TIME=2.5 AFTERBURN_FRAME_OUTPUT="$out/cinema-plate" npm run validate:cinema
 fi
+run cinema-motion AFTERBURN_MOTION=1 AFTERBURN_VEHICLE=falcon9 AFTERBURN_TIME=2.5 AFTERBURN_FRAME_OUTPUT="$out/cinema-motion" npm run validate:cinema
 run clouds AFTERBURN_FRAME_OUTPUT="$out/clouds" npm run validate:clouds
 run exhaust AFTERBURN_FRAME_OUTPUT="$out/exhaust" npm run validate:exhaust
 run exhaust-pad AFTERBURN_PAD_FRAME=1 AFTERBURN_FRAME_OUTPUT="$out/exhaust-pad" npm run validate:exhaust
