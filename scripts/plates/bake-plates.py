@@ -137,20 +137,71 @@ sun=bpy.data.objects.new('sun',bpy.data.lights.new('sun','SUN'));scene.collectio
 sun.data.energy=6.5*max(.05,d.y)**.3;sun.data.color=srgb(suncol);sun.data.angle=math.radians(.53)
 sun.rotation_euler=(-bd).to_track_quat('-Z','Y').to_euler()
 
-# ---------- camera (matches the runtime shot; vertical FOV like Three.js) ----------
+# ---------- camera ----------
+# preview: a perspective frame matching the runtime shot (vertical FOV like Three.js), for review.
+# plate:   an equirectangular patch around a fixed shot position, for runtime compositing. Verified
+#          against scene ray casts: longitude runs left->right over [lonMin,lonMax], latitude
+#          bottom->top over [latMin,latMax], about the camera's horizontal forward with world up; the
+#          depth pass is radial distance along the ray.
 W,H=[int(v) for v in opt['res'].split('x')]
 cx,cy,cz,lx,ly,lz,fov=cam_vals
+mode=opt.get('mode','preview')
 cam=bpy.data.objects.new('cam',bpy.data.cameras.new('cam'));scene.collection.objects.link(cam);scene.camera=cam
-cam.location=b(cx,cy,cz);cam.rotation_euler=(b(lx,ly,lz)-cam.location).to_track_quat('-Z','Y').to_euler()
-cam.data.sensor_fit='VERTICAL';cam.data.angle_y=math.radians(fov);cam.data.clip_start=1;cam.data.clip_end=200000
-
-r=scene.render;r.engine='CYCLES';r.resolution_x=W;r.resolution_y=H;r.resolution_percentage=100
+cam.location=b(cx,cy,cz);cam.data.clip_start=.5;cam.data.clip_end=200000
+r=scene.render;r.engine='CYCLES';r.resolution_percentage=100
+if mode=='plate':
+ lon=[float(v) for v in opt.get('lon','-30,30').split(',')];lat=[float(v) for v in opt.get('lat','-25,22').split(',')];ppd=float(opt.get('ppd','30'))
+ fwd=Vector((lx-cx,0,lz-cz)).normalized()  # runtime horizontal forward
+ cam.rotation_euler=b(fwd.x,0,fwd.z).to_track_quat('-Z','Y').to_euler()  # local Y = world up: no roll
+ c=cam.data;c.type='PANO';c.panorama_type='EQUIRECTANGULAR'
+ c.longitude_min,c.longitude_max=[math.radians(v) for v in lon];c.latitude_min,c.latitude_max=[math.radians(v) for v in lat]
+ W,H=int(round((lon[1]-lon[0])*ppd)),int(round((lat[1]-lat[0])*ppd));r.film_transparent=True
+else:
+ cam.rotation_euler=(b(lx,ly,lz)-cam.location).to_track_quat('-Z','Y').to_euler()
+ cam.data.sensor_fit='VERTICAL';cam.data.angle_y=math.radians(fov)
+r.resolution_x=W;r.resolution_y=H
 scene.cycles.samples=int(opt['samples']);scene.cycles.use_denoising=True;scene.cycles.device='CPU'
 scene.view_settings.view_transform='AgX';scene.view_settings.exposure=float(opt.get('exposure','-1'));scene.view_settings.look='AgX - Medium High Contrast'
 vl=scene.view_layers[0];vl.use_pass_z=True;vl.use_pass_normal=True;vl.use_pass_diffuse_color=True
-r.image_settings.file_format='OPEN_EXR_MULTILAYER';r.image_settings.color_depth='16'
-r.filepath=os.path.join(OUT,'plate.exr');bpy.ops.render.render(write_still=True)
-# A display-referred preview for review.
-r.image_settings.file_format='PNG';r.image_settings.color_depth='8'
-bpy.data.images['Render Result'].save_render(os.path.join(OUT,'plate.png'))
-print('BAKED',OUT)
+if mode=='preview':
+ r.image_settings.file_format='PNG';r.image_settings.color_depth='8';r.filepath=os.path.join(OUT,'plate.png');bpy.ops.render.render(write_still=True);print('BAKED',OUT);raise SystemExit
+# Plate: write every pass as float EXR through the compositor, then encode compact runtime files.
+scene.use_nodes=True;nt=scene.node_tree;rl=nt.nodes['Render Layers'];raw=os.path.join(OUT,'raw');os.makedirs(raw,exist_ok=True)
+for pas in ['Image','Depth','Normal','DiffCol']:
+ fo=nt.nodes.new('CompositorNodeOutputFile');fo.base_path=raw;fo.format.file_format='OPEN_EXR';fo.format.color_depth='32';fo.file_slots[0].path=pas+'_';nt.links.new(rl.outputs[pas],fo.inputs[0])
+bpy.ops.render.render()
+import glob,numpy as np
+def load(pas):
+ img=bpy.data.images.load(sorted(glob.glob(os.path.join(raw,pas+'_*.exr')))[-1]);a=np.array(img.pixels[:],dtype=np.float32).reshape(H,W,-1);return a  # row 0 = bottom
+beauty,depth,normal,albedo=load('Image'),load('Depth')[:,:,0],load('Normal'),load('DiffCol')
+alpha=beauty[:,:,3];ground=alpha>.5
+# Guard the projection the runtime relies on: ray-cast sample pixels with the documented mapping and
+# compare with the depth pass (radial distance). Fails the bake on any convention drift.
+dg=bpy.context.evaluated_depsgraph_get();F=b(fwd.x,0,fwd.z).normalized();U=Vector((0,0,1));R=F.cross(U).normalized();errors=[]
+for k in range(40):
+ i,j=random.randrange(W),random.randrange(H);lo=math.radians(lon[0]+(i+.5)/W*(lon[1]-lon[0]));la=math.radians(lat[0]+(j+.5)/H*(lat[1]-lat[0]))
+ d_=(R*math.sin(lo)*math.cos(la)+U*math.sin(la)+F*math.cos(lo)*math.cos(la)).normalized();hit,loc,*_=scene.ray_cast(dg,cam.location,d_)
+ if hit and depth[j,i]<1e5 and (loc-cam.location).length>2:errors.append(abs((loc-cam.location).length-depth[j,i])/depth[j,i])
+errors.sort()
+if not errors or errors[len(errors)//2]>.01:raise SystemExit('plate projection check failed: '+str(errors[:5]))
+print('projection check: median relative depth error',errors[len(errors)//2],'of',len(errors))
+lum=beauty[:,:,:3]@np.array([.2126,.7152,.0722],np.float32)
+scale=float(.95/max(1e-4,np.percentile(lum[ground],99.8)))  # stored = linear radiance * scale
+def save(name,rgba,lossless=False,colorspace='Non-Color'):
+ img=bpy.data.images.new(name,W,H,alpha=True,float_buffer=False);img.colorspace_settings.name='Linear Rec.709' if colorspace=='sRGB' else 'Non-Color'
+ img.pixels.foreach_set(np.ascontiguousarray(rgba,dtype=np.float32).ravel());img.filepath_raw=os.path.join(OUT,name)
+ img.file_format='PNG' if lossless else 'WEBP';scene.render.image_settings.quality=92
+ if colorspace=='sRGB':
+  # Encode linear -> sRGB transfer explicitly (no view transform) so the runtime decodes plain sRGB.
+  c=np.clip(rgba[:,:,:3],0,1);rgba=np.dstack([np.where(c<=.0031308,c*12.92,1.055*np.power(c,1/2.4)-.055),rgba[:,:,3]]);img.colorspace_settings.name='Non-Color';img.pixels.foreach_set(np.ascontiguousarray(rgba,dtype=np.float32).ravel())
+ img.save(quality=90) if not lossless else img.save()
+NEAR,FAR=.5,200000.
+d=np.clip(np.where(ground,depth,FAR),NEAR,FAR);q=np.round(np.log2(d/NEAR)/np.log2(FAR/NEAR)*65535).astype(np.uint32)
+save('depth.png',np.dstack([(q>>8)/255.,(q&255)/255.,np.zeros_like(d),ground.astype(np.float32)]),lossless=True)
+save('beauty.webp',np.dstack([beauty[:,:,:3]*scale,alpha]),colorspace='sRGB')
+save('albedo.webp',np.dstack([np.clip(albedo[:,:,:3],0,1)**(1/2.2),alpha]))
+# World normals (Blender z-up) -> runtime y-up, packed 0..1.
+n=normal[:,:,:3];nr=np.dstack([n[:,:,0],n[:,:,2],-n[:,:,1]]);save('normal.png',np.dstack([nr*.5+.5,alpha]),lossless=True)
+json.dump({'origin':[cx,cy,cz],'forward':[fwd.x,fwd.z],'lon':lon,'lat':lat,'size':[W,H],'near':NEAR,'far':FAR,'scale':scale,'preset':int(opt['preset']),
+ 'files':{'beauty':'beauty.webp','depth':'depth.png','albedo':'albedo.webp','normal':'normal.png'},'rows':'bottom-up'},open(os.path.join(OUT,'plate.json'),'w'),indent=1)
+print('BAKED',OUT,W,H,'scale',scale)

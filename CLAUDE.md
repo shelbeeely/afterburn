@@ -34,3 +34,8 @@ AGENTS.md (imported above) holds the product goal, working rules and validation 
 - Launch steam is a second solver (`dist/launch-steam.js`, box grid matching `smokeUV`). Its sources must come from `SteamHistory` by time, never only from the current flight state, or a fresh replay loses the ignition steam. The light cache is keyed by source object: reuse the persistent proxy.
 - Auto-exposure (`gpu/exposure.wgsl`) state lives in a GPU buffer; raster tests that need it must render a short frame sequence.
 - Performance claims need physical Pixel 10 data: `?diagnostics=1&seed=N&vehicle=<id>&weather=<i>`, then save the report after the flight.
+
+## Pre-rendered plates
+- Bake with Blender: `bash scripts/plates/bake-all.sh /opt/blender/blender <workdir>` (setup script installs it; ~4 min/plate on 4 CPU cores). Re-bake whenever the static world changes (pad, tower, terrain, materials), or the plates no longer line up with the live depth.
+- `dist/assets/plates/*/raw/` is scratch and is not committed. Node tests need raw sidecars: `python3 scripts/plates/raw.py <copy of a plate dir>` (never write sidecars into dist).
+- Plate projection convention lives in `dist/plates.js` (`plateUV`) and is enforced by the bake's ray-cast check and `validate:cinema` with `AFTERBURN_PLATE`.

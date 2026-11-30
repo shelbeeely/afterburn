@@ -13,3 +13,6 @@ Falcon 9 cinematic representation: independently authored for Afterburn with Ble
 NASA Launch Complex 39 service structures ("Gantry")
 Source: NASA 3D Resources, https://github.com/nasa/NASA-3D-Resources/tree/master/3D%20Models/Gantry
 Derived locally by scripts/prepare-pad-gantry.py from sources/nasa-gantry.glb: Draco decompression, node transforms applied, Mobile Launcher Platform deck and free-standing masts removed, rotated and scaled to real size (~75 m tower, ~107 m to the lightning mast tip), split into steel and clad panels, positions quantized. pad-gantry.bin.gz needs no runtime Draco decoder. The display materials are independently authored. NASA is the source of the geometry only; no affiliation or endorsement is implied.
+
+Pre-rendered ground plates (dist/assets/plates/)
+Baked offline by scripts/plates/bake-plates.py (Blender 4.3.2 Cycles) from the simulator's own static world (scripts/plates/export-scene.mjs, including the NASA LC-39 geometry above). Surface textures used in the bake are CC0 scans from ambientCG (https://ambientcg.com, CC0 1.0): Concrete034, Asphalt031, PaintedMetal006, Rust009, Metal029, Grass004, Ground037. Vegetation is procedurally generated in the bake. Plates are images of an illustrative site, not photographs of a real pad.

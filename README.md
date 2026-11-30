@@ -355,3 +355,43 @@ The fine grid costs about 8× the cells of the coarse scalar step, plus one extr
 - **Auto-exposure highlight protection.** With the real tower in place, two failure checks that were already marginal tipped over, and the cause was traced for each:
   - **SN4 base fire:** the tower hides about 5% of the fire from the test camera. The meter only measured how much of the frame the fire covered. `gpu/exposure.wgsl` now also weights samples hot enough to clip (`HIGHLIGHT`), as a camera's highlight-protecting meter does, so bright fireballs stop down further.
   - **Dragon coloured rim:** this check judged the translucent rim's displayed colour, so it had counted the old lattice tower behind the fireball, while open sky failed. It now uses the fire's own emitted colour on unclipped pixels.
+
+## Pre-rendered ground plates (December 2026)
+**Why not streaming.** Render.com has no GPU instances, and a CPU server renders this scene at seconds per frame. Prerecorded launch video is ruled out by AGENTS.md and can't follow random weather, vehicles, or a failure triggered at any time.
+
+**What is pre-rendered instead.** Only what never changes during a launch: the static launch site, path-traced offline for each weather preset from the fixed liftoff camera positions. The simulation stays live and is composited over it:
+- vehicle;
+- exhaust;
+- steam;
+- clouds;
+- fire;
+- failures.
+
+**Pipeline** (`scripts/plates/`):
+1. `export-scene.mjs` writes the runtime static world (exact coordinates, material tags) and the vegetation instances.
+2. `fetch-textures.sh` downloads the CC0 ambientCG scans.
+3. `bake-plates.py` (Blender 4.3 Cycles, headless) renders:
+   - `--mode preview`: a perspective review frame;
+   - `--mode plate`: an equirectangular patch (60°×47° at 30 px/°) around a shot position, with beauty (linear radiance × `scale`, sRGB WebP, alpha = ground), radial depth (16-bit log, R high byte / G low byte, PNG), albedo and world normal, plus `plate.json`.
+
+   Every plate bake ray-casts sample pixels against its depth pass and fails on any projection drift.
+4. `bake-all.sh <blender> <workdir>` bakes `liftoff-<preset>-<offset>` for the five presets × the three baked camera offsets (−90, 0, 90). The afterburn cloud environment's setup script installs Blender at `/opt/blender`.
+
+**Runtime** (`dist/plates.js`, `PlateLayer`):
+- **Dome:** a back-faced dome at the shot position samples the plate and writes its true depth (`depthNode`). The rocket, steam, clouds and fire therefore occlude correctly through the unchanged pipeline.
+- **Relighting:** the plume glow and failure-fire lights relight the plate from its albedo and normal (Three.js point-light falloff).
+- **Shadows:** static ground meshes stay as invisible `ShadowNodeMaterial` catchers for the vehicle's live shadow.
+- **When it shows:** while the camera is within 3 m of the plate's origin, which covers the liftoff shot and failures seen from it. Otherwise live geometry is used, and also when a plate is missing or still loading.
+- **Brightness:** `PLATE_CALIBRATION` matches sunlit white paint on the plate to the live vehicle's white body. The live sun is dim relative to its sky; raising it is part of the lighting unification still to do.
+
+**Validation:**
+- `tests/plates.test.mjs`: projection round-trip and depth encoding.
+- `validate:cinema` with `AFTERBURN_PLATE=<dir>` (raw sidecars via `scripts/plates/raw.py`) composites a plate and checks that the depth buffer at plate pixels matches the baked distance (median < 2%). With `AFTERBURN_PLATE_SHIFT=15` the same check fails (12% error), which proves it is causal.
+- `npm run frames` includes this composite when plates are present.
+
+**Not yet:**
+- plates for the tracking and telephoto shots and for the pre-launch views;
+- baked lightmaps for free-camera shots;
+- Pixel 10 load-time and memory measurements.
+
+Each launch downloads one plate (about 4 files); sizes are listed in `dist/assets/plates`.

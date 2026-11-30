@@ -5,6 +5,7 @@ import {loadGantry} from './pad-gantry.js';
 import {concreteMaterial,paintedSteelMaterial,whitePaintMaterial,bareSteelMaterial,asphaltMaterial,claddingMaterial} from './pad-materials.js';
 function rngSeed(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 export function buildWorld(scene){
+const before=new Set(scene.children);
 function noise(x,z){return Math.sin(x*.013+Math.sin(z*.009))*Math.cos(z*.017)*.5+Math.sin(x*.053+z*.039)*.18;}
 // Dry coastal land everywhere: the former lagoon and ocean basins were removed with the
 // planar reflection, so the terrain must not keep their sunken floors.
@@ -73,6 +74,17 @@ function setCloudShadow(field,sunDirection){
  const shadow=exp(optical.negate()).mul(.78).add(.22);
  terrainMaterial.colorNode=terrainMaterial.userData.baseColor.mul(shadow);terrainMaterial.needsUpdate=true;
 }
-return {practicalLights,setCloudShadow,cloudBase,ready};
+/* Static world objects, for pre-rendered plate shots (dist/plates.js): hidden while a plate shows
+   them, with ground meshes kept as invisible catchers of the vehicle's live shadow. */
+const staticObjects=()=>scene.children.filter(o=>!before.has(o)&&!o.isLight&&o.name!=='plate-dome');
+const catcherMaterial=new THREE.ShadowNodeMaterial({opacity:.55});catcherMaterial.depthWrite=false;catcherMaterial.polygonOffset=true;catcherMaterial.polygonOffsetFactor=-1;
+let catchers=null;
+function setPlateMode(on){
+ const objects=staticObjects();
+ if(on&&!catchers){catchers=[];for(const root of objects)root.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&['terrain','concrete','refractory','asphalt'].includes(o.material?.name)){const c=new THREE.Mesh(o.geometry,catcherMaterial);c.matrixAutoUpdate=false;o.updateWorldMatrix(true,false);c.matrix.copy(o.matrixWorld);c.receiveShadow=true;c.castShadow=false;c.name='plate-catcher';catchers.push(c);}});catchers.forEach(c=>scene.add(c));}
+ for(const o of objects)if(o.name!=='plate-catcher')o.visible=!on;
+ if(catchers)for(const c of catchers)c.visible=on;
+}
+return {practicalLights,setCloudShadow,cloudBase,ready,setPlateMode};
 }
 export function skyEnvironment(weather){const w=128,h=64,data=new Uint16Array(w*h*4),top=new THREE.Color(weather.top),horizon=new THREE.Color(weather.horizon),sun=new THREE.Color(weather.sun),sd=new THREE.Vector3().fromArray(weather.sunDir).normalize();for(let y=0;y<h;y++)for(let x=0;x<w;x++){const phi=x/w*Math.PI*2,theta=(1-y/h)*Math.PI,dy=Math.cos(theta),dir=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),dy,Math.sin(theta)*Math.sin(phi));const c=dy<0?new THREE.Color(.025,.035,.02):horizon.clone().lerp(top,Math.pow(dy,.3));const highlight=Math.pow(Math.max(0,dir.dot(sd)),2000)*8;c.r+=sun.r*highlight;c.g+=sun.g*highlight;c.b+=sun.b*highlight;const i=(y*w+x)*4;data[i]=THREE.DataUtils.toHalfFloat(c.r);data[i+1]=THREE.DataUtils.toHalfFloat(c.g);data[i+2]=THREE.DataUtils.toHalfFloat(c.b);data[i+3]=THREE.DataUtils.toHalfFloat(1);}const texture=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;return texture;}

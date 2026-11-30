@@ -9,6 +9,11 @@ run(){ local name=$1; shift; if ! env "$@" >"$out/$name.log" 2>&1; then echo "FA
 for v in ${AFTERBURN_VEHICLES:-falcon9 shuttle-discovery}; do for t in ${AFTERBURN_TIMES:-2.5 12}; do
   run "cinema-$v-$t" AFTERBURN_VEHICLE=$v AFTERBURN_TIME=$t AFTERBURN_FRAME_OUTPUT="$out/cinema-$v-$t" npm run validate:cinema
 done; done
+# Pre-rendered plate composite (live rocket/steam over the baked liftoff plate) with its depth check.
+if [ -f dist/assets/plates/liftoff-1-0/plate.json ]; then
+  rm -rf "$out/plate-src"; cp -r dist/assets/plates/liftoff-1-0 "$out/plate-src"; python3 scripts/plates/raw.py "$out/plate-src"
+  run cinema-plate AFTERBURN_PLATE="$out/plate-src" AFTERBURN_VEHICLE=falcon9 AFTERBURN_TIME=2.5 AFTERBURN_FRAME_OUTPUT="$out/cinema-plate" npm run validate:cinema
+fi
 run clouds AFTERBURN_FRAME_OUTPUT="$out/clouds" npm run validate:clouds
 run exhaust AFTERBURN_FRAME_OUTPUT="$out/exhaust" npm run validate:exhaust
 run exhaust-pad AFTERBURN_PAD_FRAME=1 AFTERBURN_FRAME_OUTPUT="$out/exhaust-pad" npm run validate:exhaust
