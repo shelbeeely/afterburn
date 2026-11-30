@@ -73,7 +73,7 @@ for obj in list(scene.objects):
  elif tag=='asphalt':pbr(mat,'Asphalt031',4)
  elif tag=='painted-steel':pbr(mat,'PaintedMetal006',2,tint=(1.1,1.12,1.1),mix_asset='Rust009',mix_scale=.08,mix_amount=.1,desaturate=True)
  elif tag=='bare-steel':pbr(mat,'Metal029',1.5,metal=1.)
- elif tag=='terrain':t=pbr(mat,'Grass004',2.5,mix_asset='Ground037',mix_scale=.012,mix_amount=.7,tint=(.62,.62,.45),rough_mul=3.);t.inputs['Specular IOR Level'].default_value=.15  # vegetation canopy: no glossy sky sheen
+ elif tag=='terrain':t=pbr(mat,'Grass004',2.5,mix_asset='Ground037',mix_scale=.012,mix_amount=.3,tint=(.24,.29,.16),rough_mul=3.)  # matches the self-shadowed grass carpet's effective albedo;t.inputs['Specular IOR Level'].default_value=.15  # vegetation canopy: no glossy sky sheen
  elif tag=='white-paint':plain(mat,(.78,.78,.74),.32)
  elif tag=='rubber':plain(mat,(.02,.02,.02),.9)
  elif tag=='grating':plain(mat,(.25,.26,.27),.6,.8)
@@ -126,7 +126,8 @@ terrain=next(o for o in scene.objects if o.name.startswith('terrain'))
 gn=terrain.modifiers.new('scatter','NODES');ng=bpy.data.node_groups.new('scatter','GeometryNodeTree');gn.node_group=ng
 ng.interface.new_socket('Geometry',in_out='INPUT',socket_type='NodeSocketGeometry');ng.interface.new_socket('Geometry',in_out='OUTPUT',socket_type='NodeSocketGeometry')
 N=ng.nodes;L=ng.links;gi=N.new('NodeGroupInput');go=N.new('NodeGroupOutput')
-pos=N.new('GeometryNodeInputPosition');dist_cam=N.new('ShaderNodeVectorMath');dist_cam.operation='DISTANCE';dist_cam.inputs[1].default_value=b(cam_vals[0],0,cam_vals[2])
+pos=N.new('GeometryNodeInputPosition');gc=[float(v) for v in opt['grassCenter'].split(',')] if 'grassCenter' in opt else [cam_vals[0],cam_vals[2]]
+dist_cam=N.new('ShaderNodeVectorMath');dist_cam.operation='DISTANCE';dist_cam.inputs[1].default_value=b(gc[0],0,gc[1])
 dist_cam.inputs[1].default_value[2]=0;flat=N.new('ShaderNodeVectorMath');flat.operation='MULTIPLY';flat.inputs[1].default_value=(1,1,0)
 lt=N.new('FunctionNodeCompare');lt.data_type='FLOAT';lt.operation='LESS_THAN';lt.inputs['B'].default_value=float(opt.get('grassRadius','260'))
 L.new(pos.outputs[0],flat.inputs[0]);L.new(flat.outputs[0],dist_cam.inputs[0]);L.new(dist_cam.outputs['Value'],lt.inputs['A'])

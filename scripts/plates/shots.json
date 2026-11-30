@@ -1,0 +1,5 @@
+{
+ "_doc": "Plate shots baked by bake-all.sh and the Bake plates workflow. camera x uses the offset o (dist/app.js shotOffset); grassCenter is where the bake scatters grass (default: the camera).",
+ "liftoff":  {"camera": "180+o*.25,20,330", "look": "0,28,0", "lon": "-30,30", "lat": "-25,22", "ppd": 30},
+ "tracking": {"camera": "1200+o,110,1200", "look": "0,40,0", "lon": "-8,8", "lat": "-10,10", "ppd": 90, "grassCenter": "0,0", "grassRadius": 320}
+}

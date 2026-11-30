@@ -10,8 +10,11 @@ on:
         description: Cycles samples per pixel
         default: '64'
       ppd:
-        description: Plate pixels per degree
-        default: '30'
+        description: Plate pixels per degree (empty = each shot's own, see scripts/plates/shots.json)
+        default: ''
+      shots:
+        description: Shots to bake (JSON list of names in scripts/plates/shots.json)
+        default: '["liftoff","tracking"]'
       commit:
         description: Commit the baked plates to this branch
         type: boolean
@@ -28,6 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        shot: ${{ fromJSON(inputs.shots) }}
         preset: [0, 1, 2, 3, 4]
         offset: [-90, 0, 90]
     steps:
@@ -59,17 +63,16 @@ jobs:
           key: ambientcg-${{ hashFiles('scripts/plates/fetch-textures.sh') }}
       - run: bash scripts/plates/fetch-textures.sh work/textures
       - run: node scripts/plates/export-scene.mjs work/world
-      - name: Bake liftoff-${{ matrix.preset }}-${{ matrix.offset }}
+      - name: Bake ${{ matrix.shot }}-${{ matrix.preset }}-${{ matrix.offset }}
         run: |
-          x=$(python3 -c "print(180+${{ matrix.offset }}*.25)")
-          out=dist/assets/plates/liftoff-${{ matrix.preset }}-${{ matrix.offset }}
+          out=dist/assets/plates/${{ matrix.shot }}-${{ matrix.preset }}-${{ matrix.offset }}
+          eval "args=($(python3 scripts/plates/shot_args.py ${{ matrix.shot }} ${{ matrix.offset }} '${{ inputs.ppd }}'))"
           ~/blender/blender -b -P scripts/plates/bake-plates.py -- --world work/world --textures work/textures --out "$out" \
-            --mode plate --preset ${{ matrix.preset }} --camera "$x,20,330,0,28,0,40" \
-            --samples ${{ inputs.samples }} --ppd ${{ inputs.ppd }} | grep -vE "^Fra:|Sample [0-9]"
+            --mode plate --preset ${{ matrix.preset }} --samples ${{ inputs.samples }} "${args[@]}" | grep -vE "^Fra:|Sample [0-9]"
           rm -rf "$out/raw"
       - uses: actions/upload-artifact@v4
         with:
-          name: plate-${{ matrix.preset }}-${{ matrix.offset }}
+          name: plate-${{ matrix.shot }}-${{ matrix.preset }}-${{ matrix.offset }}
           path: dist/assets/plates/
           retention-days: 7
   collect:
@@ -93,5 +96,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dist/assets/plates
-          git commit -m "Bake plates (${{ inputs.samples }} spp, ${{ inputs.ppd }} px/deg) from ${{ github.sha }}" || exit 0
+          git commit -m "Bake plates ${{ inputs.shots }} (${{ inputs.samples }} spp) from ${{ github.sha }}" || exit 0
+          git pull --rebase --autostash || true
           git push
