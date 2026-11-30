@@ -395,3 +395,26 @@ The fine grid costs about 8× the cells of the coarse scalar step, plus one extr
 - Pixel 10 load-time and memory measurements.
 
 Each launch downloads one plate (about 4 files); sizes are listed in `dist/assets/plates`.
+
+## Broadcast telemetry overlay (`dist/broadcast-hud.js`)
+Lower left shows first-stage or booster telemetry, the centre shows the mission timer and a fictional mission name, and lower right shows the upper stage. A thin milestone timeline sits above, and status captions appear above the timer.
+
+**Driven by the simulation:**
+- speed (km/h) and altitude (km);
+- engine diagrams, with the engine count and layout from the fleet data, lit only while that stage fires;
+- LOX and fuel bars (RP-1, LH2 or solid) from remaining stage propellant.
+
+**Milestones confirm only when the event happens in the simulation:**
+- liftoff;
+- Max-Q, at the peak of the simulated dynamic pressure ½ρv²;
+- MECO, stage separation, second-stage ignition and cutoff.
+
+Fairing and booster-return events are not simulated, so they are not shown.
+
+**Countdown:** T− comes from propellant-loading progress, in real seconds to ignition.
+
+**After an anomaly:** nothing further confirms, telemetry freezes and is flagged, and a VEHICLE ANOMALY caption shows. The overlay can never announce a successful flight after a failure.
+
+**Placement and switches:** the failure control moved to the top right. `?hud=0` hides the overlay.
+
+**Tests:** `tests/broadcast-hud.test.mjs`.
