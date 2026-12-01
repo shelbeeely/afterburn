@@ -33,10 +33,7 @@ function simulate({profile,sep,propellant,fins=true,opts={},dt=1/60,maxTime=1200
   while(t<maxTime){
     out=recoveryStep(rec,{t,dt,r,v,q,mass});
     phases.add(out.phase);
-    if(process.env.RECOVERY_DEBUG)for(const e of out.events)console.log(e.type,t.toFixed(1),'h',(heightAbove(rec.radius,r)/1e3).toFixed(2),'v',length(v).toFixed(0),'m',mass.toFixed(0),JSON.stringify(e,(k,x)=>typeof x==='number'?+x.toFixed(1):x));
     if(out.legDeploy&&legsAt===null)legsAt=t;
-    if(process.env.RECOVERY_DEBUG==='3'&&out.phase==='landing-burn'&&(heightAbove(rec.radius,r)<120&&Math.abs(t%0.25)<dt/2)){const u=normalize(r),vr=dot(v,u);console.log('  L',t.toFixed(0),heightAbove(rec.radius,r).toFixed(0),vr.toFixed(1),length(sub(v,scale(u,vr))).toFixed(1),out.throttle.toFixed(2),(Math.acos(dot(qrotate(q,[0,1,0]),u))/DEG).toFixed(1),(Math.acos(dot(qrotate(out.attitudeTarget,[0,1,0]),u))/DEG).toFixed(1),length(ecefToEnu(rec.frame,r).slice(0,2).concat(0)).toFixed(0));}
-    if(process.env.RECOVERY_DEBUG==='2'&&out.phase==='descent'&&Math.abs(t%5)<dt/2)console.log('  d',t.toFixed(0),(heightAbove(rec.radius,r)/1e3).toFixed(1),out.predicted.miss.map(x=>x.toFixed(0)).join(','),out.predicted.time.toFixed(0),out.finCommand.deflection.map(x=>(x/DEG).toFixed(1)).join(','),length(out.finCommand.force||[0,0,0]).toFixed(0));
     if(out.phase==='landed')break;
     const n={none:0,center:1,one:1,three:3}[out.engineSet];
     spool=n>0?spool+dt:0;
@@ -62,9 +59,70 @@ function simulate({profile,sep,propellant,fins=true,opts={},dt=1/60,maxTime=1200
   return td?{crashed:-td.vz>2||td.lateral>1,vz:td.vz,lateral:td.lateral,miss:td.miss,phases,rec,t,legsAt,propellantLeft:mass-o.dryMass}:{crashed:true,timeout:true,phases,rec,t};
 }
 
-export const CASES={
+const CASES={
   rtls:{profile:'rtls',sep:separation({downrange:60000,gamma:50*DEG}),propellant:51000},
   asds:{profile:'asds',sep:separation({downrange:80000,speed:2180,gamma:30*DEG,cross:25}),propellant:24000,opts:{azimuth:AZIMUTH}},
 };
 
-if(process.env.RECOVERY_DEBUG){for(const [k,c] of Object.entries(CASES)){const res=simulate(c);console.log(k,JSON.stringify({...res,phases:[...res.phases],rec:undefined}),res.rec.touchdown);}}
+
+const withinLimits=res=>{assert.ok(!res.crashed,`crashed: ${JSON.stringify({vz:res.vz,lateral:res.lateral,miss:res.miss,timeout:res.timeout})}`);assert.ok(-res.vz<2,`vz ${res.vz}`);assert.ok(res.lateral<1,`lateral ${res.lateral}`);assert.ok(res.miss<20,`miss ${res.miss}`);};
+const legsInTime=res=>{assert.ok(res.legsAt!==null,'legs never commanded');assert.ok(res.rec.touchdown.time-res.legsAt>=res.rec.opts.deployTime,'legs commanded too late to finish deploying');};
+
+test('illustrative landing sites: LZ ~9 km south of LC-39A, droneship ~600 km down the ground track', ()=>{
+  const e=ecefToEnu(createFrame(PAD.latitude,PAD.longitude,0),geodeticToEcef(LANDING_ZONE.latitude,LANDING_ZONE.longitude,0));
+  assert.ok(Math.abs(e[1]+9000)<50&&Math.abs(e[0])<3000,`LZ enu ${e}`);
+  const rec=createRecovery({profile:'asds',azimuth:AZIMUTH}),d=ecefToEnu(createFrame(PAD.latitude,PAD.longitude,0),rec.frame.origin);
+  assert.ok(Math.abs(Math.hypot(d[0],d[1])-600e3)<5e3,`asds range ${Math.hypot(d[0],d[1])}`);
+});
+
+test('profile comes from the rng stream when not given, never Math.random', ()=>{
+  const saved=Math.random;Math.random=()=>{throw new Error('Math.random used');};
+  try{assert.equal(createRecovery({},()=>0.1).profile,'rtls');assert.equal(createRecovery({},()=>0.9).profile,'asds');}finally{Math.random=saved;}
+});
+
+test('predictImpact: drag shortens the arc and reports peak q-bar/heating; vacuum drop matches free fall', ()=>{
+  const {r,v}=CASES.asds.sep,radius=createRecovery({profile:'asds',azimuth:AZIMUTH}).radius;
+  const drag=predictImpact(r,v,{mass:40000,radius}),vac=predictImpact(r,v,{mass:40000,radius,area:0});
+  assert.ok(length(sub(vac.impact,r))>length(sub(drag.impact,r))+1e3);
+  assert.ok(drag.peakQbar<vac.peakQbar&&drag.peakQbar>1e4&&drag.peakHeating>0);
+  const p=geodeticToEcef(0,0,1000),fall=predictImpact(p,[0,0,0],{radius:length(p)-1000,area:0,dt:0.05});
+  assert.ok(Math.abs(fall.time-Math.sqrt(2*1000/9.78))<0.1,`fall ${fall.time}`);
+});
+
+test('hover-slam stopping drop matches the constant-deceleration solution without drag', ()=>{
+  const o=RECOVERY_DEFAULTS,s=stoppingDrop({altitude:0,vz:-200,mass:30000,engines:1,throttle:0.7,thrustSL:845e3,thrustVac:845e3,massFlow:0,cdA:0,vTouch:0,dt:0.001});
+  const a=0.7*845e3/30000-G0;assert.ok(Math.abs(s.drop-200*200/(2*a))<2,`drop ${s.drop}`);
+  const withDrag=stoppingDrop({altitude:3000,vz:-200,mass:30000,engines:1,throttle:0.7,thrustSL:845e3,thrustVac:914e3,massFlow:o.thrustVac/(o.ispVac*G0),cdA:o.area});
+  assert.ok(withDrag.drop<s.drop);
+});
+
+test('RTLS closed loop: flip, boostback, entry, fins and hover-slam land on the LZ within limits', ()=>{
+  const res=simulate(CASES.rtls);
+  for(const p of ['flip','boostback','coast','entry-burn','descent','landing-burn','landed'])assert.ok(res.phases.has(p),p);
+  withinLimits(res);legsInTime(res);
+});
+
+test('ASDS closed loop: no boostback, lands on the droneship ~600 km downrange within limits', ()=>{
+  const res=simulate(CASES.asds);
+  assert.ok(!res.phases.has('boostback'));
+  for(const p of ['flip','coast','entry-burn','descent','landing-burn','landed'])assert.ok(res.phases.has(p),p);
+  withinLimits(res);legsInTime(res);
+});
+
+test('causal: without grid-fin steering both profiles miss the target by more than 200 m', ()=>{
+  for(const k of ['rtls','asds']){const res=simulate({...CASES[k],fins:false});assert.ok(res.miss>200,`${k} miss ${res.miss}`);}
+});
+
+test('causal: a landing burn lit 5 s late crashes', ()=>{
+  const c=CASES.asds,res=simulate({...c,opts:{...c.opts,ignitionBias:5}});
+  assert.ok(res.crashed&&-res.vz>10,`vz ${res.vz}`);
+});
+
+test('commands use the mission shape and the step is deterministic', ()=>{
+  const run=()=>{const rec=createRecovery({profile:'rtls'}),{r,v,q}=CASES.rtls.sep,outs=[];for(let i=0;i<600;i++)outs.push(recoveryStep(rec,{t:i/60,dt:1/60,r,v,q,mass:78000}));return outs;};
+  const a=run(),b=run();assert.deepEqual(a,b);
+  const cmds=a.flatMap(o=>o.commands);
+  assert.ok(cmds.every(c=>['engines','rcs','deploy'].includes(c.type)));
+  assert.ok(cmds.some(c=>c.type==='rcs'&&c.enabled));
+  const last=a.at(-1);assert.equal(last.attitudeTarget.length,4);assert.ok(['none','three','one','center'].includes(last.engineSet));
+});
