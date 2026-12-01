@@ -127,3 +127,29 @@ test('release is idempotent and only applies to intact joints',()=>{
   assert.deepEqual(evaluateJoints(states,SPECS,{'holddown-1':{axial:1e9,shear:0,bending:0}}),[],'released joints carry no load');
   assert.equal(jointState(states,'holddown-1').state,'released');
 });
+
+test('guards: incomplete or overlapping splits throw; torsion and non-finite loads break; point-mass side splits',()=>{
+  const {body}=stack(0);
+  assert.throws(()=>splitBody(body,['booster'],[{...UPPER,id:'other',mass:1}],INTERSTAGE),/mass/);
+  assert.throws(()=>splitBody(body,['booster','upper'],['upper'],INTERSTAGE),/both sides/);
+  const tw=[{...INTERSTAGE,strength:{...INTERSTAGE.strength,torsion:1e5}}];
+  assert.deepEqual(evaluateJoints(createJointStates(tw),tw,{interstage:{axial:0,shear:0,bending:0,torsion:2e5}}),['interstage']);
+  assert.deepEqual(evaluateJoints(createJointStates(SPECS),SPECS,{interstage:{axial:NaN,shear:0,bending:0}}),['interstage']);
+  const point={id:'upper',mass:UPPER.mass,centerOfMass:UPPER.centerOfMass};
+  const pb=createBody({id:'s',r:[7e6,0,0],mass:M,inertia:combineGroups([BOOSTER,point]).inertia,gravity:false,w:[0,.1,0]});
+  const [a,b]=splitBody(pb,[BOOSTER],[point],INTERSTAGE);
+  assert(length(momentum([a,b]).linear)<1e-6,'linear momentum stays zero');
+  const rel=b.v[1]-a.v[1],expected=INTERSTAGE.pusher.impulse*(1/BOOSTER.mass+1/UPPER.mass);
+  assert(Math.abs(rel-expected)<1e-9,'pusher still separates the point-mass side');
+  assert.deepEqual(b.w,pb.w);
+});
+
+test('clearance is tracked per joint after a second split',()=>{
+  const {a:booster,b:upper}=separate(INTERSTAGE,{seconds:1});
+  const c=clearance(booster,upper,undefined,'interstage');
+  const halfA={id:'upperA',mass:UPPER.mass/2,centerOfMass:[0,57,.5],inertia:cylinder(UPPER.mass/2,1,20)};
+  const halfB={id:'upperB',mass:UPPER.mass/2,centerOfMass:[0,57,-.5],inertia:cylinder(UPPER.mass/2,1,20)};
+  upper.groups=[halfA,halfB];upper.centerOfMass=[0,57,0];
+  const [ua]=splitBody(upper,['upperA'],['upperB'],{id:'fairing',position:[0,57,0],axis:[0,0,-1]});
+  assert(Math.abs(clearance(booster,ua,undefined,'interstage')-c)<1e-6,'interstage gap survives the later split');
+});
