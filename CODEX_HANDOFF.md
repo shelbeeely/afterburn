@@ -37,3 +37,8 @@ Relevant commands: `npm run validate:clouds`, `validate:exhaust`, `validate:cine
 The Site remains live independently of this migration. Its Site source remote is not a GitHub repository and contains no Codex GitHub authorization. GitHub publication requires the chosen destination account/repository. Keep the destination private unless Shelbee asks otherwise. Never copy source-access tokens into Git, handoff notes, workflow files or URLs.
 
 In Codex web, connect the chosen GitHub repository and create/select an environment for it. Use `bash .codex/setup.sh` as the setup command. Start with: "Read AGENTS.md and CODEX_HANDOFF.md. Inspect the current simulator, run npm test, and report the highest-impact remaining realism and Pixel 10 performance issues before implementing the next focused fix."
+
+## Full-mission simulation roadmap
+
+### Telemetry HUD (unit 19)
+`dist/hud.js` `createHud(root,{now})` builds a DOM overlay once inside `#telemetry` (index.html): T-clock (T− while `tMinus>0`, then T+), mission phase, booster and upper-stage blocks (km/h, km from their own FlightView bodies; both read the stack before separation), an event-pip timeline (max-q, MECO, separation, SES-1, fairing, SECO, payload, entry, landing; confirmed by mission/recovery event types) and a 9-engine map from the booster's M1D EngineViews. `update(view)` writes at most every 100 ms and only changed text/classes; `setVisible`, `reset` (new flight), `dispose`. Not wired into app.js yet; when wiring, retire or hide the older bottom-anchored `broadcast-hud.js` overlay, since both use the lower corners. Layout clears the bottom-centre Launch button and the top-right failure control. No Pixel 10 cost measured.

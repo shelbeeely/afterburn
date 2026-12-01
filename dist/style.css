@@ -6,3 +6,44 @@ body.preparing #launch:disabled{opacity:.8}
 
 /* The failure control sits top-right, clear of the broadcast telemetry along the bottom. */
 #trigger-failure{left:auto;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));bottom:auto;transform:none;min-height:40px;padding:10px 18px;font-size:13px}
+
+/* Telemetry HUD (dist/hud.js): top-left clock/phase, timeline below it, booster and upper-stage blocks low on
+   either side. Keeps clear of the bottom-centre Launch button and the top-right failure control. */
+#telemetry{--tlm-ink:#f2f5f8;--tlm-dim:#c3ccd6;--tlm-muted:#8d99a6;--tlm-panel:#0a0f16a6;--tlm-edge:#ffffff2e;--tlm-live:#7fe0b0;--tlm-fail:#ff7a6b;--tlm-next:#ffd27a;--tlm-gap:max(12px,env(safe-area-inset-left));
+ position:fixed;inset:0;pointer-events:none;z-index:2;color:var(--tlm-ink);font:600 11px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.06em;text-shadow:0 1px 2px #000a;font-variant-numeric:tabular-nums;transition:opacity .6s}
+#telemetry[hidden]{display:none!important}
+.tlm-head{position:absolute;left:var(--tlm-gap);top:max(12px,env(safe-area-inset-top));padding:6px 10px;background:var(--tlm-panel);border:1px solid var(--tlm-edge);border-radius:8px;backdrop-filter:blur(8px)}
+.tlm-clock{font-size:20px;font-weight:650;letter-spacing:.04em;min-width:9.5ch}
+.tlm-clock:empty:before{content:'T\2212--:--:--';color:var(--tlm-muted)}
+.tlm-phase{margin-top:2px;color:var(--tlm-dim);font-size:10px;letter-spacing:.12em;min-height:1.2em}
+.tlm-line{position:absolute;left:calc(var(--tlm-gap) + 14px);right:calc(max(12px,env(safe-area-inset-right)) + 14px);top:calc(max(12px,env(safe-area-inset-top)) + 62px);margin:0;padding:0;list-style:none;display:flex;justify-content:space-between}
+.tlm-line:before{content:'';position:absolute;left:0;right:0;top:4px;height:1px;background:var(--tlm-edge)}
+.tlm-pip{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 auto;width:0}
+.tlm-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#0a0f16;border:1.5px solid var(--tlm-muted);box-sizing:border-box}
+.tlm-pip-label{font-size:8px;letter-spacing:.06em;color:var(--tlm-muted);white-space:nowrap}
+.tlm-pip.done .tlm-dot{background:var(--tlm-ink);border-color:var(--tlm-ink)}
+.tlm-pip.done .tlm-pip-label{color:var(--tlm-dim)}
+.tlm-pip.next .tlm-dot{border-color:var(--tlm-next)}
+.tlm-pip.next .tlm-pip-label{color:var(--tlm-next)}
+.tlm-block{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));width:min(150px,29vw);padding:7px 10px;background:var(--tlm-panel);border:1px solid var(--tlm-edge);border-radius:8px;backdrop-filter:blur(8px)}
+.tlm-booster{left:var(--tlm-gap)}
+.tlm-upper{right:max(12px,env(safe-area-inset-right))}
+.tlm-block.lost{opacity:.45}
+.tlm-title{margin:0 0 4px;font-size:9px;font-weight:650;letter-spacing:.14em;color:var(--tlm-dim)}
+.tlm-row{display:grid;grid-template-columns:1fr auto;column-gap:4px;align-items:baseline}
+.tlm-label{grid-column:1/-1;font-size:8px;letter-spacing:.12em;color:var(--tlm-muted)}
+.tlm-value{font-size:17px;font-weight:650;letter-spacing:.02em}
+.tlm-unit{font-size:9px;color:var(--tlm-dim)}
+.tlm-engines{position:relative;width:40px;height:40px;margin:10px 6px 4px}
+.tlm-eng{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:1.5px solid var(--tlm-muted);background:transparent;box-sizing:border-box}
+.tlm-eng.running{background:var(--tlm-live);border-color:var(--tlm-live);box-shadow:0 0 6px var(--tlm-live)}
+.tlm-eng.failed{background:var(--tlm-fail);border-color:var(--tlm-fail)}
+.tlm-eng.none{opacity:.25}
+.tlm-eng[data-slot="0"]{left:50%;top:50%}
+.tlm-eng[data-slot="1"]{left:100%;top:50%}.tlm-eng[data-slot="2"]{left:85.4%;top:85.4%}.tlm-eng[data-slot="3"]{left:50%;top:100%}.tlm-eng[data-slot="4"]{left:14.6%;top:85.4%}
+.tlm-eng[data-slot="5"]{left:0;top:50%}.tlm-eng[data-slot="6"]{left:14.6%;top:14.6%}.tlm-eng[data-slot="7"]{left:50%;top:0}.tlm-eng[data-slot="8"]{left:85.4%;top:14.6%}
+/* Portrait phones: lift the blocks above the bottom-centre controls. */
+@media(max-width:600px) and (orientation:portrait){.tlm-block{bottom:calc(max(28px,env(safe-area-inset-bottom)) + 76px);width:min(150px,42vw)}.tlm-value{font-size:15px}}
+/* Short landscape phones: tighten so the scene stays visible. */
+@media(max-height:480px) and (orientation:landscape){.tlm-head{padding:4px 8px}.tlm-clock{font-size:16px}.tlm-line{top:calc(max(8px,env(safe-area-inset-top)) + 52px)}.tlm-block{width:min(140px,24vw);padding:5px 8px}.tlm-value{font-size:14px}}
+@media(prefers-reduced-motion:reduce){#telemetry{transition:none}.tlm-eng.running{box-shadow:none}}
