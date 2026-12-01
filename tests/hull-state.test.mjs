@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from '../dist/vendor/three.webgpu.js';
 import {createHullState,updateHullState,forkHullState,hullCoverage,hullRow,HULL_WIDTH,HULL_HEIGHT} from '../dist/hull-state.js';
-import {ventEmitters} from '../dist/vent-emitters.js';
+import {ventEmitters,legacyVentView,condensatePuffs,LEGACY_VENT_FLOW} from '../dist/vent-emitters.js';
+import {CryoFrost} from '../dist/cryo-frost.js';
 import {Falcon9Model,decodeFalconGeometry,FALCON_BODY_ORIGIN_Y} from '../dist/falcon9-asset.js';
 
 /* Local stand-ins for unit 1 tank/engine specs (contract shapes only; values illustrative). */
@@ -17,38 +18,6 @@ const tank=(id,o={})=>({id,mass:0,temperature:90,ullagePressure:3.4e5,wallTemper
 const engines=(mode,throttle=1,kind='M1D',n=9)=>Array.from({length:n},(_,i)=>({id:kind+i,kind,mode,throttle,gimbal:[0,0],position:[0,0,0]}));
 const body=(o={})=>({id:'stack',role:'stack',position:[0,0,0],quaternion:[0,0,0,1],velocity:[0,0,0],altitude:0,speed:0,qbar:0,mach:0,engines:[],legs:[],fins:[],frost:[],vents:[],...o});
 const run=(h,input,seconds,dt=.1)=>{for(let t=0;t<seconds;t+=dt)updateHullState(h,input,dt);return h;};
-
-test('frost follows the fill line and sublimates when the wall warms or the vehicle moves',()=>{
- const h=createHullState('booster');
- const lox=tank('b-lox',{wallTemperature:95,fillHeight:8});
- run(h,{body:body(),tanks:[lox],tankSpecs:TANK_SPECS,humidity:.8},240);
- const wet=hullCoverage(h,'frost',23,29),dry=hullCoverage(h,'frost',32,39);
- assert(wet>.6,'frosted below the fill line '+wet);
- assert(dry<.02,'no frost above the fill line '+dry);
- assert.equal(hullCoverage(h,'frost',5,19),0,'warm RP-1 tank stays clear');
- /* Filling raises the frost line. */
- lox.fillHeight=16;run(h,{body:body(),tanks:[lox],tankSpecs:TANK_SPECS,humidity:.8},240);
- assert(hullCoverage(h,'frost',32,37)>.6,'frost rises with the fill height');
- /* Dry air: no frost even on a cold wall. */
- const dryAir=run(createHullState('booster'),{body:body(),tanks:[lox],tankSpecs:TANK_SPECS,humidity:.1},240);
- assert.equal(hullCoverage(dryAir,'frost'),0);
- /* Warm wall: frost melts away. */
- lox.wallTemperature=290;run(h,{body:body(),tanks:[lox],tankSpecs:TANK_SPECS,humidity:.8},200);
- assert(hullCoverage(h,'frost')<.01,'frost gone after the wall warms '+hullCoverage(h,'frost'));
- /* Liftoff sheds frost fast even while the wall is still cold. */
- const l=createHullState('booster'),cold=tank('b-lox',{wallTemperature:90,fillHeight:16});
- run(l,{body:body(),tanks:[cold],tankSpecs:TANK_SPECS},240);const before=hullCoverage(l,'frost',23,37);
- run(l,{body:body({speed:120,velocity:[0,120,0],altitude:2000}),tanks:[cold],tankSpecs:TANK_SPECS},20);
- assert(before>.5&&hullCoverage(l,'frost',23,37)<.05,'frost sheds after liftoff');
-});
-
-test('FlightView frost entries drive the map without specs and stay on their own stage',()=>{
- const b=createHullState('booster'),u=createHullState('upper');
- const view=body({frost:[{tankId:'u-lox',bottomY:50,fillHeight:6,wallTemperature:90}]});
- run(b,{body:view},200);run(u,{body:view},200);
- assert.equal(hullCoverage(b,'frost'),0,'booster map ignores the upper-stage tank');
- assert(hullCoverage(u,'frost',51,55)>.5);
-});
 
 test('soot grows only while engines run, and retro burns soot higher up the barrel',()=>{
  const h=createHullState('booster');
@@ -97,11 +66,11 @@ test('status texture is compact, mipmapped and uploads only changed rows',()=>{
  const v0=h.texture.version;
  updateHullState(h,{body:body()},.1);
  assert.equal(h.dirtyRows,0);assert.equal(h.texture.version,v0,'no upload when nothing changed');
- const lox=tank('b-lox',{wallTemperature:90,fillHeight:4});
+ const lox=tank('b-lox',{fillHeight:4,leakMassFlow:.5,leakY:26});
  updateHullState(h,{body:body(),tanks:[lox],tankSpecs:TANK_SPECS},1);
  assert(h.dirtyRows>0&&h.texture.version>v0);
- const lo=hullRow(h,22),hi=hullRow(h,26);
- for(let r=0;r<h.height;r++)if(h.rowDirty[r])assert(r>=lo&&r<=hi,'dirty row '+r+' outside the frost band');
+ const lo=hullRow(h,26-(1+6*.5)),hi=hullRow(h,26);
+ for(let r=0;r<h.height;r++)if(h.rowDirty[r])assert(r>=lo&&r<=hi,'dirty row '+r+' outside the leak streak');
  assert(h.dirtyRows<=hi-lo+1&&h.dirtyRows<h.height/4);
  /* Uploads are rate-limited but never lost. */
  const v1=h.texture.version;updateHullState(h,{body:body(),tanks:[lox],tankSpecs:TANK_SPECS},.02);
@@ -134,29 +103,44 @@ test('vent emitters follow vent mass flow and body pose',()=>{
  assert.deepEqual(ventEmitters({bodies:[]}),[]);
 });
 
-test('closed loop: a stand-in loading/ascent tank model drives frost, venting, soot and emitters',()=>{
- /* Stand-in for unit 1 tanks: LOX fills, the wetted wall chills toward the propellant, boil-off vents. */
- const spec=TANK_SPECS[0],s=tank('b-lox'),h=createHullState('booster'),dt=.25;let emitted=0,t=0,phase='loading';const eng=engines('off',0);
+test('closed loop: stand-in tanks and engines drive leak, soot and vent emitters; frost stays out of the map',()=>{
+ /* Stand-in for unit 1 tanks: LOX boil-off vents during loading; a leak opens in flight. */
+ const spec=TANK_SPECS[0],s=tank('b-lox',{fillHeight:18,wallTemperature:92}),h=createHullState('booster'),dt=.25;let emitted=0,t=0,phase='loading';const eng=engines('off',0);
  const step=()=>{
-  if(phase==='loading'){s.fillHeight=Math.min(spec.topY-spec.bottomY,s.fillHeight+.02*dt);s.wallTemperature+=(90-s.wallTemperature)*(1-Math.exp(-dt/60));}
-  s.ventMassFlow=phase==='loading'?Math.max(0,(288-s.wallTemperature)/200)*s.fillHeight*.2:0;
   const ascending=phase==='ascent',v=ascending?Math.min(300,(t-600)*15):0;
+  s.ventMassFlow=ascending?0:.8;s.leakMassFlow=ascending&&t>630?.6:0;
   for(const e of eng){e.mode=ascending?'mainstage':'off';e.throttle=ascending?1:0;}
-  const b=body({speed:v,velocity:[0,v,0],altitude:ascending?v*v/30:0,engines:eng,frost:[{tankId:s.id,bottomY:spec.bottomY,fillHeight:s.fillHeight,wallTemperature:s.wallTemperature}],vents:[{position:[1.83,spec.topY,0],massFlow:s.ventMassFlow}]});
-  updateHullState(h,{body:b,humidity:.8},dt);emitted+=ventEmitters({bodies:[b]}).reduce((a,e)=>a+e.rate*dt,0);t+=dt;
+  const b=body({speed:v,velocity:[0,v,0],altitude:ascending?v*v/30:0,engines:eng,vents:[{position:[1.83,spec.topY,0],massFlow:s.ventMassFlow}]});
+  updateHullState(h,{body:b,tanks:[s],tankSpecs:TANK_SPECS},dt);emitted+=ventEmitters({bodies:[b]}).reduce((a,e)=>a+e.rate*dt,0);t+=dt;
  };
  while(t<600)step();
- const frostLine=spec.bottomY+s.fillHeight;
- assert(hullCoverage(h,'frost',spec.bottomY+1,frostLine-1)>.5,'frosted LOX band');
- assert(hullCoverage(h,'frost',frostLine+1.5,spec.topY)<.05,'clear above the fill line');
- assert(emitted>100,'boil-off vents produced particles');assert.equal(hullCoverage(h,'soot'),0);
+ assert(emitted>100,'boil-off vents produced particles');assert.equal(hullCoverage(h,'soot'),0);assert.equal(hullCoverage(h,'leak'),0);
  phase='ascent';const ventBefore=emitted;while(t<660)step();
- assert.equal(emitted,ventBefore,'no venting particles once the loading vents close');
- assert(hullCoverage(h,'frost')<.02,'frost shed during ascent');
+ assert.equal(emitted,ventBefore,'no venting once the vents close');
  assert(hullCoverage(h,'soot',0,4)>.2,'base soot during ascent');
+ assert(hullCoverage(h,'leak',spec.bottomY-8,spec.bottomY)>0,'leak streak below the tank');
+ assert.equal(hullCoverage(h,'frost'),0,'frost channel stays empty: cryo-frost.js owns frost');
 });
 
-test('Falcon paint binds the status map in object space and keeps legacy frost when unbound',()=>{
+test('vent condensate: one path driven by vent mass flow, humidity sets the look',()=>{
+ const def={id:'falcon9',height:70},rngOf=seed=>{let x=seed;return ()=>((x=Math.imul(x^x>>>15,2246822519)+1>>>0)/4294967296);};
+ const quiet=ventEmitters(legacyVentView(def,{phase:'loading',tankTemperature:250}));
+ assert.equal(quiet.length,0,'warm tanks do not vent');
+ const view=legacyVentView(def,{phase:'loading',tankTemperature:120}),em=ventEmitters(view);
+ assert.equal(em.length,2);assert.deepEqual(view.bodies[0].vents.map(v=>v.position[1]),[41.5,51.8]);
+ assert.equal(ventEmitters(legacyVentView(def,{phase:'flight',tankTemperature:120})).length,0,'no loading vents in flight');
+ const puffs=(hum,flow=1)=>{const rng=rngOf(7),out=[];const e=ventEmitters(view).map(x=>({...x,rate:x.rate*flow}));for(let k=0;k<400;k++)condensatePuffs(e,.033,{humidity:hum,wind:5,rng},(p,v,size,life)=>out.push({p,v,size,life}));return out;};
+ const humid=puffs(.9),dry=puffs(.3),half=puffs(.9,.5);
+ assert(humid.length>dry.length*2,'humid air condenses more');
+ assert(Math.abs(half.length/humid.length-.5)<.08,'puff count follows mass flow');
+ const avg=(a,f)=>a.reduce((s,x)=>s+f(x),0)/a.length;
+ assert(avg(humid,x=>x.size)>avg(dry,x=>x.size)&&avg(humid,x=>x.life)>avg(dry,x=>x.life));
+ assert(humid.every(x=>x.v[1]<0),'cold condensate sinks');
+ assert(humid.every(x=>Math.abs(Math.hypot(x.p[0],x.p[2])-1.9)<1e-9),'puffs start on the vent band');
+ /* Calibrated to the previous look: about 2.2*humidity puffs per vent per 33 ms frame. */
+ assert(Math.abs(humid.length/400/2/(2.2*.9)-1)<.15,'per-vent puffs per frame');assert(LEGACY_VENT_FLOW>0);
+});
+test('Falcon paint binds the status map in object space alongside cryo-frost frost',()=>{
  const root=new URL('../dist/assets/falcon9/',import.meta.url),meta=JSON.parse(fs.readFileSync(new URL('model.json',root))),bytes=new Uint8Array(gunzipSync(fs.readFileSync(new URL('model.bin.gz',root)))),lods=decodeFalconGeometry(meta,bytes);
  /* The shell UVs contain mirrored islands (both triangle windings), which is why the map is not UV-based. */
  const paint=lods[0].find(b=>b.stage===0&&b.material===0).geometry,u=paint.attributes.uv,ix=paint.index.array;let pos=0,neg=0;
@@ -165,7 +149,8 @@ test('Falcon paint binds the status map in object space and keeps legacy frost w
  const maps=Array.from({length:3},()=>new T.DataTexture(new Uint8Array(4).fill(255),1,1));
  const model=new Falcon9Model({meta,lods,maps,materials:Array(6).fill(new T.MeshStandardMaterial())},[new T.Group(),new T.Group()]);
  const camera=new T.PerspectiveCamera(40,.66,1,100000);camera.position.set(0,22,35);
- model.update({tankTemperature:90},camera);assert(model.frost.value>.5,'legacy frost still responds');
+ const cryo=new CryoFrost();cryo.reset('falcon9',{humidity:.9,temperature:295});for(let i=0;i<200;i++)cryo.update({phase:'loading',time:-600,tankTemperature:90,stages:[{propellant:1},{propellant:1}],stagePropellant:[.6,.6]},1);
+ model.setFrost(cryo);assert(model.frostSections[0][1].value.w>.1,'frost still comes from cryo-frost.js through setFrost');
  const b=createHullState('booster'),up=createHullState('upper');
  model.setHullState(0,b);model.setHullState(1,up);
  assert.equal(model.hullInputs[0].map.value,b.texture);assert.equal(model.hullInputs[0].on.value,1);
