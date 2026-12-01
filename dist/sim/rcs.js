@@ -106,6 +106,7 @@ export function rcsAllocate(torque,force,specs,centerOfMass=[0,0,0],options={}){
   const err=Math.hypot(...sub(am,torque));
   const ferr=force?Math.hypot(...sub(af,force)):0;
   const tol=options.tolerance??0.02;
-  const saturated=err>tol*Math.hypot(...torque)+1e-9||(force?ferr>tol*Math.hypot(...force)+1e-9:false);
+  /* Torque tolerance also scales with any requested force times the reference arm, so a pure-force request is judged fairly. */
+  const saturated=err>tol*(Math.hypot(...torque)+(force?L*Math.hypot(...force):0))+1e-6||(force?ferr>tol*Math.hypot(...force)+1e-6:false);
   return {duty:Object.fromEntries(specs.map((s,i)=>[s.id,x[i]])),saturated,achieved:{moment:am,force:af}};
 }
