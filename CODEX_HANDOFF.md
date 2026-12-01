@@ -23,7 +23,7 @@ The structural model is approximate: wall thickness, strengths and fault ramps a
 ## Full-mission simulation roadmap
 The project is moving to a full Falcon 9 mission simulation in nine phases (0-8): foundations, vehicle model, GNC to orbit, concurrent bodies and floating origin, ground operations, recovery, causal failures, presentation, analysis. Only Falcon 9 receives the full model; the other vehicles will leave random selection until upgraded.
 
-Phase 0 (landed): `dist/sim/` holds the double-precision core: `geo.js` (WGS84, ECEF/ECI/ENU, LC-39A frame, legacy pad-local mapping), `gravity.js` (point mass + J2), `rigid-body.js` (6-DOF RK4, quaternion attitude, Euler equations), `clock.js` (fixed 1/120 s step with pause, single-step, time scale and per-frame cap; `app.js` now uses it, exposed as `globalThis.afterburnClock`), `world.js` (all bodies advance every step), `recorder.js` (bounded 10 Hz telemetry with CSV/JSON export). `advanceFlight` is now a facade: it steps the legacy 2D pad-local model and records Earth-referenced telemetry for the active vehicle and each dropped body into `flight.telemetry`. The legacy model still produces the trajectory; the 6-DOF World takes over in Phases 1-2. `rngStreams(seed)` in `scenarios.js` provides independent named RNG streams for new consumers. Tests: `tests/sim-core.test.mjs`.
+Phase 0 (landed): `dist/sim/` holds the double-precision core: `geo.js` (WGS84, ECEF/ECI/ENU, LC-39A frame, legacy pad-local mapping), `gravity.js` (point mass + J2), `rigid-body.js` (6-DOF RK4, quaternion attitude, Euler equations), `clock.js` (fixed 1/120 s step with pause, single-step, time scale and per-frame cap; `app.js` now uses it, exposed as `globalThis.afterburnClock`), `world.js` (all bodies advance every step), `recorder.js` (bounded 10 Hz telemetry with CSV/JSON export). `advanceFlight` is now a facade: it steps the legacy 2D pad-local model and records Earth-referenced telemetry for the active vehicle and each dropped body into `flight.telemetry`. For Falcon 9 the 6-DOF World now produces the trajectory (integration pass 1, below). Other vehicles keep the legacy model. `rngStreams(seed)` in `scenarios.js` provides independent named RNG streams for new consumers. Tests: `tests/sim-core.test.mjs`.
 
 ### Unit 4: propulsion (`dist/sim/propulsion.js`)
 - Each engine has its own `EngineState`. The API is `createEngineStates`, `commandEngines` and `stepEngines`, which returns the body-frame force, the moment about the CoM, and the draw from each tank.
@@ -100,6 +100,66 @@ Memory-stable helpers for long missions and replay seeking, not yet adopted by o
 `createLaunchAudio(context)` owns the synthesized launch sound (no assets); app.js only creates the AudioContext and calls `start()`, `update(flight)`, `fade()` and `reset()`. Nodes are built once per context and reused; `update()` only schedules parameter values. With the legacy flight it reproduces the old curve exactly (brown noise, 280 Hz lowpass, throttle × max(.025, .22 − h·3e-6), .008 while loading). With a FlightView and a listener `{position, onboard?, altitude?, temperatureK?}` each body with running engines drives a pooled voice: level from summed engine thrust, a crackle layer from exhaust convective Mach, a propagation delay of distance/c applied by scheduling the emitted-level envelope that far ahead (no DelayNode buffers; c from temperature as in `FailureEffects.sound()`), inverse-distance gain, distance lowpass for air absorption, and silence when source or listener air pressure is ~0. Onboard listeners get a cabin lowpass plus a structure-borne rumble that survives vacuum. A returning supersonic booster schedules a three-impulse N-wave boom at the shock's arrival time. Voices of bodies that stop emitting are released (or taken over) for later stages; `fade()` cancels envelopes already scheduled ahead; `reset()` suspends the context between launches and `start()` resumes it. All levels and spacings are illustrative. App.js still feeds the legacy flight; the coordinator switches it to the FlightView when that lands. Test: `tests/audio.test.mjs` (fake AudioContext).
 ### Hull state (unit 23)
 `dist/hull-state.js`: one 64×256 RGBA8 mipmapped status map per stage (G soot/scorch, B leak wetness, A heat tint; R reserved because frost is owned by `cryo-frost.js` and bound with `Falcon9Model.setFrost`), updated on the CPU from sim state only (running engines, retro burns and qbar·speed heating, leakMassFlow, failure scorch sources); only rows whose bytes change are rewritten and the texture uploads only when something changed (at most 10 Hz). `forkHullState` gives a detached part its own copy. `Falcon9Model.setHullState(stage, hull)` layers it under the cryo frost in the paint material, sampled in object space (height, atan2(-z,x)) with analytic gradients, because the asset shell UVs contain mirrored islands; decals keep their own UVs. Body y equals asset height (as in `vehicle-f9.js`). `dist/vent-emitters.js` is the single vent path: `ventEmitters(view)` (rate ∝ vent mass flow) feeds `condensatePuffs` (humidity sets count, size, life; cold cloud sinks and drifts downwind). app.js loading vents now go through it via `legacyVentView` until FlightView vents exist. Hull maps are not yet bound in vehicles.js. All rates are illustrative.
+
+### Integration pass 1: mission sim drives Falcon 9 flight
+`dist/sim/mission-sim.js` composes the units into one flight. `createMissionSim({seed|streams, weather, vehicle?, target?, payloadMass?, recorder?, guidance?, ascent?, mission?})`, `startMissionSim(sim, {fill, tankTemperature})` (handover from loading) and `stepMissionSim(sim, dt)`. `latchMissionSim(sim)` is the catastrophic latch. Each step runs in this order:
+1. Countdown before lift-off, mission sequencer after, both using the previous step's sensed state. Their commands are applied: engines start and stop, joints release, bodies split.
+2. Per body: sense (geodetic position, air, wind, `aeroLoads`), guidance, `attitudeStep` and `allocate` (previous `saturated` fed back; gimbal gains while any engine is in mainstage, slower `RCS_GAINS` otherwise), `commandEngines`/`stepEngines` (per entity subset of the shared engine states), `stepRcs`. Body-frame force and moment are held for the step; the RK4 loads callback rotates the force with each stage's attitude.
+3. `World.advance`.
+4. Per body: `stepTanks` with the engine draw, mass properties from the part groups plus propellant cylinders (`r` shifted so the structure stays put as the CoM moves), ground impact (the body is fixed to the Earth), Recorder sample at 10 Hz (`attitudeError` is the pointing error to the guidance direction while guided).
+
+Bodies and roles:
+- `vehicle` is the stack, then the upper stage.
+- `stage0` is the booster, `fairing-a`/`fairing-b` the fairings, `payload` the payload.
+- Splits use `splitBody`. The pusher and clearance axis points from side a toward side b's CoM, because `vehicle-f9.js` lists the departing part as side a for the fairings and the payload adapter.
+
+Pad and countdown:
+- The hold-downs are a `fixed` clamp that follows the Earth.
+- `countdown.js` gets every milestone collapsed onto T-3 s (`TERMINAL_COUNT`). The booster Merlins are handed over already chilled (the engine-chill milestone falls during loading), so TEA-TEB starts at T-3 s and the start sequence reaches mainstage before the T-0 health check, and release happens only when all nine engines are healthy.
+- A scrub ends the facade flight.
+
+Guidance adaptations:
+- Stage 1 steers on a reference velocity integrated from thrust, gravity and axial drag only, projected into the launch plane. Winds still load the vehicle and its attitude but do not steer the pitch kick or the gravity turn. Steering on the air-relative velocity made the trajectory depend strongly on the seeded winds and could lose the vehicle.
+- A slow pointing-trim integral (10 s) removes the attitude loop's lag on the turning guidance direction.
+- Stage-2 cutoff is advanced by the MVac tail-off impulse, which is thrust times the chamber lag.
+- `ASCENT_TUNING` uses a 2° kick at 60 m/s.
+- Max-Q detection ignores q-bar below 20 kPa, so gusts no longer trigger false peaks.
+
+Payload:
+- The mission payload is 6 t (`MISSION_PAYLOAD`). This model's engine stand-ins are well below the real engines' performance (MVac stand-in about 317 s vacuum Isp), so at 10 t the margin was only a few hundred kg, and the seeded winds could cost orbit.
+- With 6 t, seeds 1-12 at 23 m/s surface wind all reach their LEO target, with 1-8 t of upper-stage propellant left.
+
+Facade (`dist/flight.js`):
+- A `falcon9` vehicle gets `s.sim`. Loading stays on the legacy `load()`, and at the ignition event the fill and LOX wall temperature are handed to the sim.
+- Every step fills the legacy fields: height (geodetic altitude), downrange, crossrange, vx, vy, vCross (pad tangent frame, heading fixed from the launch azimuth), `thrustAngle` (axis from the local vertical in the heading plane), phase (`legacyPhase`), stage, separated, mass, propellant, `stagePropellant` (scaled to the fleet definition's stage capacities), `tankTemperature` (booster LOX wall) and events (mission names plus selected countdown events).
+- `engine` is a lumped engineState-shaped summary of the live stage. `engines` holds per-engine views for `vehicles.js`. `dropped[0]` is a staging.js-shaped `stage0` entry posed from the sim with `center` 0 and no spin.
+- The cutoff, separation, ignition and upper-cutoff times are filled in, and `ended` is set on mission `complete`.
+- `s.view` is a lazy FlightView (`view.js` + `render-origin.js`), or null after a failure.
+- On `triggerFailure` the sim latches every engine and stops; `advanceFailure` and `recordLegacy` take over as before.
+- The sim seed comes from the two rng draws `createFlight` already makes, so the shared rng is not advanced.
+
+Behaviour changes:
+- Lift-off now happens 3 s after the ignition event, at hold-down release (legacy: about 2 s, when thrust exceeded weight). `tests/failure.test.mjs` burns 12 s for an airborne state.
+- Falcon 9 ends with upper-stage residuals and a separated payload. `tests/fleet.test.mjs` checks the upper-stage body mass for it.
+
+Performance: about 0.07-0.09 ms per 1/120 s step in Node with all five bodies, about 4-5 s of wall time for a whole mission.
+
+Tests: `tests/integration-flight.test.mjs` covers:
+- orbit and event order;
+- hold-down release after the start transient;
+- concurrent stages;
+- attitude error through max-Q;
+- engine-out, with the other eight still running;
+- a pad failure keeping the hold-downs, with the latch and telemetry;
+- the causal check that the vehicle misses orbit with guidance off;
+- determinism and step time.
+
+Not done yet:
+- powered booster recovery (pass 3);
+- the faults module and `failure-sim` integration (pass 4);
+- GTO targets;
+- renderers reading `s.view`;
+- grid fins and legs on the booster.
 
 ## Immediate priorities
 1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
