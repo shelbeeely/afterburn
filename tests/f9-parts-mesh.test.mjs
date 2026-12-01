@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.webgpu.js';
-import {createFalcon9Parts,partGeometries,PART_BUDGETS,PARTS_GEOMETRY,LEG_DEPLOYED_ANGLE,ENGINE_IDS} from '../dist/falcon9-parts.js';
+import {createFalcon9Parts,partGeometries,PART_BUDGETS,PARTS_GEOMETRY,LEG_DEPLOYED_ANGLE,ENGINE_IDS,LEG_DECAL,LEG_DECAL_CELLS,INTERSTAGE_DECAL,FAIRING_DECAL} from '../dist/falcon9-parts.js';
 
 const geos=partGeometries();
 const vec=(a,i)=>new T.Vector3().fromBufferAttribute(a,i);
@@ -50,6 +50,10 @@ test('decal UV islands keep positive winding (never mirrored) on fairing halves,
   /* the two fairing halves own separate decal cells, so markings stay unique */
   const range=g=>{const u=g.attributes.uv1;let lo=1,hi=0;for(let i=0;i<u.count;i++){const x=u.getX(i);if(x>0){lo=Math.min(lo,x);hi=Math.max(hi,x);}}return [lo,hi];};
   const [a0,a1]=range(geos['fairing-a'][0]),[b0]=range(geos['fairing-b'][0]);assert(a1<=b0+1e-9&&a0<a1);
+  /* every decal cell (four legs, interstage, two fairing halves) owns a disjoint atlas rect */
+  const rects=[...LEG_DECAL_CELLS.map(([u,v])=>({...LEG_DECAL,u:LEG_DECAL.u+u,v:LEG_DECAL.v+v})),INTERSTAGE_DECAL,FAIRING_DECAL.a,FAIRING_DECAL.b];
+  for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++){const r=rects[i],s=rects[j];assert(r.u+r.w<=s.u+1e-9||s.u+s.w<=r.u+1e-9||r.v+r.h<=s.v+1e-9||s.v+s.h<=r.v+1e-9,`decal cells ${i} and ${j} overlap`);}
+  for(const r of rects)assert(r.u>=0&&r.v>=0&&r.u+r.w<=1+1e-9&&r.v+r.h<=1+1e-9);
 });
 
 test('symmetric parts are instanced with rotation-only transforms and shared geometry',()=>{

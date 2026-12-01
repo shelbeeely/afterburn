@@ -132,7 +132,8 @@ function gridFin(q){const F=PARTS_GEOMETRY.fin,b=new Builder(),x0=.15,x1=x0+F.sp
   b.with(M().makeRotationZ(-Math.PI/2),x=>x.cylinder(.055,-.05,x0+.05,LOD(q,[16,10,6])));/* hinge shaft along +x */
   return b.geometry('gridfin');}
 
-export const LEG_DECAL={u:0,v:0,w:.25,h:.5};/* atlas cell for leg markings; `decalCell` offsets it per leg */
+export const LEG_DECAL={u:0,v:0,w:.25,h:.125};/* atlas cell for leg markings; `decalCell` offsets it per leg */
+export const LEG_DECAL_CELLS=Object.freeze([[0,0],[0,.125],[0,.25],[0,.375]]);/* four legs stacked in u 0-.25, v 0-.5 */
 function leg(q){const G=PARTS_GEOMETRY.leg,b=new Builder(),L=G.length,y0=.25,y1=L-.35,nu=LOD(q,[32,8,2]),nv=LOD(q,[10,4,1]);
   /* local frame: hinge on the origin, y along the leg (stowed = up), x radial out, z tangential */
   const w=y=>.45-.18*(y/L),th=y=>.34-.14*(y/L),bul=q<2?.05:0,Y=i=>y0+(y1-y0)*i/nu;
@@ -208,7 +209,7 @@ export function createFalcon9Parts(materials,{detail=0}={}){
   const mvacGimbal=new THREE.Group();mvacGimbal.name='mvac-gimbal';mvacGimbal.position.set(0,G.mvac.gimbalY,0);groups.upper.add(mvacGimbal);
   const counts={engines:9,legs:4,struts:4,fins:4};
   const matrices=Object.fromEntries(Object.entries(counts).map(([k,n])=>[k,new THREE.InstancedBufferAttribute(new Float32Array(n*16),16).setUsage(THREE.DynamicDrawUsage)]));
-  const legCells=new THREE.InstancedBufferAttribute(new Float32Array([0,0,0,.5,.25,0,.25,.5]),2);/* unique marking cell per leg */
+  const legCells=new THREE.InstancedBufferAttribute(new Float32Array(LEG_DECAL_CELLS.flat()),2);/* unique marking cell per leg */
   const lods=[{},{},{}];
   for(const [part,[group,mat,set]] of Object.entries(LAYOUT))for(let q=0;q<3;q++){const geometry=geos[part][q];let mesh;
     if(set){mesh=new THREE.InstancedMesh(geometry,mats[mat],counts[set]);mesh.instanceMatrix=matrices[set];mesh.frustumCulled=false;if(set==='legs'&&!geometry.attributes.decalCell)geometry.setAttribute('decalCell',legCells);}
