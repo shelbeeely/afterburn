@@ -101,6 +101,16 @@ if(process.env.POOLS_CHILD){
     assert.notDeepEqual(stateOf(m.world),final);
   });
 
+  test('a failed snapshot save never leaves a half-written snapshot visible',()=>{
+    const w=new World();w.add(createBody({id:'x',r:[R,0,0]}));const snaps=createSnapshotStore({stateSize:2+BODY_STRIDE+1,capacity:2});
+    snaps.save(w);w.time=10;snaps.save(w);w.time=20;
+    assert.throws(()=>snaps.save(w,(buf,o)=>{throw new Error('pack failed');}),/pack failed/);
+    assert.equal(snaps.seek(25),snaps.seek(10));assert.equal(snaps.time(snaps.seek(25)),10);
+    w.add(createBody({id:'y',r:[R,0,0]}));assert.throws(()=>snaps.save(w),/too small/);assert.equal(snaps.time(snaps.seek(25)),10);
+    w.remove('y');snaps.save(w);assert.equal(snaps.time(snaps.seek(25)),20);assert.equal(snaps.size,2);
+    assert.deepEqual(vec3.qnormalizeTo([0,0,0,0],[0,0,0,0]),[0,0,0,1]);
+  });
+
   test('reused bodies carry no stale fields',()=>{
     const pool=createBodyPool(1);
     const a=pool.acquire({id:'a',r:[1,2,3],v:[4,5,6],q:[0,0,1,0],w:[1,1,1],mass:9,inertia:V.diag(2,3,4),loads:drag,gravity:false,fixed:()=>{},data:{x:1}});

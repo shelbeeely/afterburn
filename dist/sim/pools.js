@@ -28,7 +28,7 @@ export const vec3={
   qcopyTo(out,q){out[0]=q[0];out[1]=q[1];out[2]=q[2];out[3]=q[3];return out;},
   qconjTo(out,q){out[0]=-q[0];out[1]=-q[1];out[2]=-q[2];out[3]=q[3];return out;},
   qmulTo(out,a,b){const x=a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],y=a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],z=a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],w=a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2];out[0]=x;out[1]=y;out[2]=z;out[3]=w;return out;},
-  qnormalizeTo(out,q){const l=Math.hypot(q[0],q[1],q[2],q[3]);out[0]=q[0]/l;out[1]=q[1]/l;out[2]=q[2]/l;out[3]=q[3]/l;return out;},
+  qnormalizeTo(out,q){const l=Math.hypot(q[0],q[1],q[2],q[3]);if(!(l>0)){out[0]=0;out[1]=0;out[2]=0;out[3]=1;return out;}out[0]=q[0]/l;out[1]=q[1]/l;out[2]=q[2]/l;out[3]=q[3]/l;return out;},
   /* Rotate v by q (body -> parent when q is body->parent), as vec.js qrotate. */
   qrotateTo(out,q,v){const ux=q[0],uy=q[1],uz=q[2],w=q[3],vx=v[0],vy=v[1],vz=v[2];
     const tx=(uy*vz-uz*vy)*2,ty=(uz*vx-ux*vz)*2,tz=(ux*vy-uy*vx)*2;
@@ -149,12 +149,14 @@ export function createSnapshotStore({stateSize,interval=10,capacity,maxIds=1024}
   const store={stateSize,interval,capacity,
     get size(){return count;},
     due(t){return t>=nextTime-1e-9;},
-    save(world,packExtra=null){const slot=count<capacity?(start+count++)%capacity:(start=(start+1)%capacity,(start+capacity-1)%capacity);
-      const buf=slots[slot],bodies=world.bodies;if(2+bodies.length*BODY_STRIDE>stateSize)throw new Error('snapshot stateSize too small for '+bodies.length+' bodies');
+    save(world,packExtra=null){const bodies=world.bodies;if(2+bodies.length*BODY_STRIDE>stateSize)throw new Error('snapshot stateSize too small for '+bodies.length+' bodies');
+      for(const b of bodies)code(b.id);
+      /* The slot is committed only after the write succeeds; a throwing packExtra leaves it marked empty. */
+      const full=count>=capacity,slot=full?start:(start+count)%capacity,buf=slots[slot];times[slot]=NaN;
       buf[0]=world.time;buf[1]=bodies.length;let o=2;
       for(const b of bodies){buf[o++]=code(b.id);for(let k=0;k<3;k++)buf[o++]=b.r[k];for(let k=0;k<3;k++)buf[o++]=b.v[k];for(let k=0;k<4;k++)buf[o++]=b.q[k];for(let k=0;k<3;k++)buf[o++]=b.w[k];buf[o++]=b.mass;for(let k=0;k<9;k++)buf[o++]=b.inertia[k];}
       if(packExtra){o=packExtra(buf,o,world);if(!(o<=stateSize))throw new Error('snapshot extra state overflows stateSize');}
-      times[slot]=world.time;nextTime=(Math.floor(world.time/interval+1e-9)+1)*interval;return slot;},
+      if(full)start=(start+1)%capacity;else count++;times[slot]=world.time;nextTime=(Math.floor(world.time/interval+1e-9)+1)*interval;return slot;},
     maybeSave(world,packExtra=null){return store.due(world.time)?store.save(world,packExtra):-1;},
     seek(t){let best=-1,bt=-Infinity;for(let i=0;i<count;i++){const s=(start+i)%capacity;if(times[s]<=t&&times[s]>bt){bt=times[s];best=s;}}return best;},
     time(slot){return times[slot];},
