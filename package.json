@@ -15,7 +15,8 @@
     "validate:failure": "node tests/webgpu.failure-frame.mjs",
     "validate:diagnostics": "node tests/webgpu.diagnostics.mjs",
     "frames": "bash scripts/frames/capture.sh",
-    "validate:fluid": "node tests/webgpu.fluid.mjs"
+    "validate:fluid": "node tests/webgpu.fluid.mjs",
+    "validate:atmosphere": "MODE=target node tests/webgpu.atmosphere.mjs"
   },
   "devDependencies": {
     "webgpu": "0.6.2"
