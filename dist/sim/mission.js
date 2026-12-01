@@ -59,7 +59,7 @@ export const MISSION_DEFAULTS=Object.freeze({
   maxQMinimum:5000,             /* Pa, ignore q-bar wiggles below this */
   maxQDrop:.03,                 /* declare max-Q once q-bar falls this fraction below its peak */
   separationClearance:4,        /* m between booster and upper stage before MVac start */
-  ullageSettle:1.5,             /* s after release (and after clearance) for propellant to settle */
+  ullageSettle:1.5,             /* s after the clearance gate opens for propellant to settle */
   fairingHeating:1135,          /* W/m^2 heating proxy below which the fairing may go */
   fairingDwell:.5,              /* s heating must stay below threshold */
   payloadAttitudeError:2*Math.PI/180,
@@ -153,7 +153,7 @@ export function missionStep(m,input={}){
       const c=num((input.clearance||{})[o.interstageJoint]);
       if(c>=o.separationClearance){if(m.t.cleared===null)m.t.cleared=t;}
       else m.t.cleared=null;
-      if(m.t.cleared!==null&&t-m.t.separation>=o.ullageSettle){
+      if(m.t.cleared!==null&&t-m.t.cleared>=o.ullageSettle){
         commands.push({type:'engines',start:[o.upperEngine],throttle:o.throttle});
         m.t.ses1=t;m.burn=1;m.phase='second-stage';
         emit('ses-1',{clearance:c});emit('upper-ignition',{clearance:c});
