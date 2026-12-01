@@ -22,3 +22,6 @@ Contains modified Copernicus Sentinel data (2017-2018), processed by ESA. Sentin
 
 Earth textures (dist/assets/earth/)
 NASA Blue Marble imagery, as distributed with the three.js examples (textures/planets: earth_day_4096.jpg, earth_bump_roughness_clouds_4096.jpg). NASA imagery is not copyrighted; no endorsement implied.
+
+Atmosphere (dist/vendor/takram/)
+@takram/three-atmosphere 0.19.1 and @takram/three-geospatial 0.9.1 (MIT, Copyright (c) 2024 Shota Matsuda; see dist/vendor/takram/LICENSE), WebGPU builds vendored unmodified except: import specifiers rewritten to the vendored Three.js; shims for Three.js r187 (tsl.js: struct().layout as in r184; node-utils.js: hash helpers; three.js: WebGL-only exports); asset URLs pointed at vendored copies (stars.bin, stbn.bin from the project's repository) instead of GitHub's LFS media host. Three.js EXRLoader (MIT) vendored in dist/vendor/addons for the geospatial core.
