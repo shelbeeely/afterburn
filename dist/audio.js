@@ -25,7 +25,8 @@ export const AUDIO=Object.freeze({
   rumbleLevel:.3,
   muffle:380,                /* Hz, cabin lowpass for onboard cameras */
   voices:4,                  /* pooled per-body voices */
-  maxDelay:120,              /* s, DelayNode capacity (about 40 km at 343 m/s) */
+  maxDelay:120,              /* s, longest propagation delay scheduled (about 40 km) */
+  releaseAfter:1.5,          /* s after a silent voice's last sound arrives before it is reused */
   vacuumPressure:.5,         /* Pa below which air carries nothing */
   boomOffsets:[0,.21,.47],   /* s, triplet spacing; illustrative */
   boomDuration:.16,          /* s, N-wave length */
@@ -93,11 +94,13 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
   const boomSource=context.createConstantSource?context.createConstantSource():looped(context,roarBuffer);
   if(boomSource.offset)boomSource.offset.value=1;
   boomSource.connect(boom);boom.connect(cabin);
-  /* Per-body voice: emitted level -> propagation delay -> air absorption -> distance gain. */
+  /* Per-body voice: emitted level -> air absorption -> distance gain. The source is stationary
+     noise, so propagation delay is applied by scheduling the emitted-level envelope distance/c
+     in the future instead of buffering audio in DelayNodes (which would cost tens of MB). */
   const voices=Array.from({length:AUDIO.voices},()=>{
-    const roar=gainNode(context),crackle=gainNode(context),delay=context.createDelay(AUDIO.maxDelay),absorb=lowpass(context,nyquist),level=gainNode(context,1);
-    roarFilter.connect(roar);crackleFilter.connect(crackle);roar.connect(delay);crackle.connect(delay);delay.connect(absorb);absorb.connect(level);level.connect(cabin);
-    return {roar,crackle,delay,absorb,level,id:null,delaySet:false};
+    const roar=gainNode(context),crackle=gainNode(context),absorb=lowpass(context,nyquist),level=gainNode(context,1);
+    roarFilter.connect(roar);crackleFilter.connect(crackle);roar.connect(absorb);crackle.connect(absorb);absorb.connect(level);level.connect(cabin);
+    return {roar,crackle,absorb,level,id:null,delay:0,delaySet:false,quietUntil:Infinity};
   });
   const tracks=new Map(),events=[];
   let started=false,mode=null;
@@ -106,11 +109,14 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
     const now=context.currentTime;
     if(timeConstant>0)param.setTargetAtTime(value,now,timeConstant);else param.setValueAtTime(value,now);
   }
-  function silenceVoice(v,timeConstant=.2){set(v.roar.gain,0,timeConstant);set(v.crackle.gain,0,timeConstant);}
-  function voiceFor(id,claim){
+  function silenceVoice(v,timeConstant=.2){const now=context.currentTime;for(const g of [v.roar.gain,v.crackle.gain]){g.cancelScheduledValues(now);g.setTargetAtTime(0,now,timeConstant);}}
+  function claimVoice(v,id){v.id=id;v.delaySet=false;v.quietUntil=Infinity;return v;}
+  function voiceFor(id,claim,quiet){
     for(const v of voices)if(v.id===id)return v;
     if(!claim)return null;
-    for(const v of voices)if(v.id===null){v.id=id;v.delaySet=false;return v;}
+    for(const v of voices)if(v.id===null)return claimVoice(v,id);
+    /* Pool full: take over a voice whose body has stopped emitting. */
+    for(const v of voices)if(quiet(v.id)){silenceVoice(v,.05);return claimVoice(v,id);}
     return null;
   }
 
@@ -119,7 +125,7 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
     if(mode!=='legacy'){
       mode='legacy';
       for(const other of voices){if(other!==v){silenceVoice(other,.05);other.id=null;}}
-      v.id='legacy';set(v.delay.delayTime,0,0);set(v.absorb.frequency,nyquist,0);set(v.level.gain,1,0);set(v.crackle.gain,0,0);
+      v.id='legacy';v.delay=0;set(v.absorb.frequency,nyquist,0);set(v.level.gain,1,0);set(v.crackle.gain,0,0);
       set(cabin.frequency,nyquist,0);set(rumble.gain,0,.05);
     }
     set(v.roar.gain,legacyGain(flight),.7);
@@ -137,15 +143,18 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
     /* Release voices whose body has gone. */
     for(const v of voices)if(v.id!==null&&!bodies.some(b=>b.id===v.id)){silenceVoice(v);v.id=null;}
     for(const body of bodies){
-      const thrust=bodyThrust(body),v=voiceFor(body.id,thrust>0);
+      const thrust=bodyThrust(body),v=voiceFor(body.id,thrust>0,id=>{const b=bodies.find(x=>x.id===id);return !b||bodyThrust(b)<=0;});
       if(!v)continue;
+      const d=body===host?0:dist3(body.position,position),delay=Math.min(AUDIO.maxDelay,d/c),now=context.currentTime;
+      /* Release a voice once its body has stopped emitting and the last sound has arrived. */
+      if(thrust<=0){if(v.quietUntil===Infinity)v.quietUntil=now+delay+AUDIO.releaseAfter;else if(now>=v.quietUntil){silenceVoice(v,.05);v.id=null;continue;}}
+      else v.quietUntil=Infinity;
+      if(v.delaySet&&Math.abs(v.delay-delay)>1){v.roar.gain.cancelScheduledValues(now);v.crackle.gain.cancelScheduledValues(now);}
+      v.delay=delay;v.delaySet=true;
       const sourceAir=airAt(body.altitude??body.position?.[1]??0,surfaceK);
       const emitted=Math.min(AUDIO.maxLevel,AUDIO.referenceLevel*thrust/AUDIO.referenceThrust);
-      set(v.roar.gain,emitted,.12);
-      set(v.crackle.gain,AUDIO.crackleLevel*thrust/AUDIO.referenceThrust*crackleAmount(body,sourceAir.soundSpeed),.12);
-      const d=body===host?0:dist3(body.position,position),delay=Math.min(AUDIO.maxDelay,d/c);
-      if(!v.delaySet||Math.abs(v.delay.delayTime.value-delay)>1){set(v.delay.delayTime,delay,0);v.delay.delayTime.value=delay;v.delaySet=true;}
-      else set(v.delay.delayTime,delay,.25);
+      v.roar.gain.setTargetAtTime(emitted,now+delay,.12);
+      v.crackle.gain.setTargetAtTime(AUDIO.crackleLevel*thrust/AUDIO.referenceThrust*crackleAmount(body,sourceAir.soundSpeed),now+delay,.12);
       const air=airFactor(Math.min(sourceAir.pressure,listenerAir.pressure));
       set(v.level.gain,air*Math.min(1,AUDIO.referenceDistance/Math.max(AUDIO.referenceDistance,d)),.12);
       set(v.absorb.frequency,absorptionCutoff(d,nyquist),.12);
@@ -173,7 +182,8 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
         if(Number.isFinite(track.last)&&arrival<track.last-1e-9)track.closing=true;
         if(track.closing&&arrival>track.min+1e-6){scheduleBoom(track,time,dist3(body.position,position),listenerPressure);continue;}
         track.min=Math.min(track.min,arrival);track.last=arrival;
-      }else if(track.closing)scheduleBoom(track,time,dist3(body.position,position),listenerPressure);
+      }else if(!track.closing)track.last=Infinity;
+      else scheduleBoom(track,time,dist3(body.position,position),listenerPressure);
     }
   }
   function scheduleBoom(track,time,distance,listenerPressure){
@@ -191,17 +201,19 @@ export function createLaunchAudio(context,{seed=0x5eed}={}){
 
   return {
     context,master,events,
-    start(){if(started)return;started=true;roarSource.start();crackleSource.start();boomSource.start();},
+    start(){context.resume?.();if(started)return;started=true;roarSource.start();crackleSource.start();boomSource.start();},
     update(input,listener){
       if(!input)return;
       if(Array.isArray(input.bodies))updateView(input,listener);else updateLegacy(input);
     },
     /* Failure or end: fade every path (the old app.js used a .2 s time constant). */
-    fade(timeConstant=.2){for(const v of voices)set(v.roar.gain,0,timeConstant),set(v.crackle.gain,0,timeConstant);set(rumble.gain,0,timeConstant);},
+    fade(timeConstant=.2){for(const v of voices)silenceVoice(v,timeConstant);set(rumble.gain,0,timeConstant);},
     reset(){
       tracks.clear();events.length=0;
       const now=context.currentTime;boom.gain.cancelScheduledValues(now);boom.gain.setValueAtTime(0,now);
-      for(const v of voices){v.id=null;v.delaySet=false;silenceVoice(v,.05);}mode=null;
+      for(const v of voices){v.id=null;v.delaySet=false;silenceVoice(v,.05);}set(rumble.gain,0,.05);mode=null;
+      /* Between launches the graph does no work: suspend the context; start() resumes it. */
+      context.suspend?.();
     }
   };
 }
