@@ -20,7 +20,7 @@
    reconstruction. Pure module: no globals, no Math.random (rng only picks the profile when none is
    given). Commands use the mission command shape ({type:'engines'|'rcs'|'deploy', ...}). */
 import {add,sub,scale,dot,cross,length,normalize,qmul,qconj,qrotate,qfromAxisAngle} from '../vec.js';
-import {PAD,PAD_FRAME,OMEGA_EARTH,createFrame,geodeticToEcef,ecefToGeodetic,ecefToEnu,enuDirection,enuToEcef} from '../geo.js';
+import {PAD,PAD_FRAME,OMEGA_EARTH,createFrame,ecefToGeodetic,ecefToEnu,enuDirection,enuToEcef} from '../geo.js';
 import {gravity} from '../gravity.js';
 
 const G0=9.80665,R_AIR=287.053,DEG=Math.PI/180,R_MEAN=6371000;
@@ -76,7 +76,7 @@ function ballisticAccel(p,v,o){
    peak q-bar and heating along the arc, the first time either exceeds its limit, and the velocity at
    the entry interface. RK4 with a 1 s step and linear interpolation at the ground. */
 export function predictImpact(r,v,o={}){
-  const opts={mass:30000,area:Math.PI*1.83*1.83,cd:boosterCd,air:airAt,radius:length(r)-65000,dt:1,maxTime:1500,qbarLimit:Infinity,heatLimit:Infinity,entryAltitude:70000,wind:null,...o};
+  const opts={mass:30000,area:Math.PI*1.83*1.83,cd:boosterCd,air:airAt,radius:length(PAD_FRAME.origin),dt:1,maxTime:1500,qbarLimit:Infinity,heatLimit:Infinity,entryAltitude:70000,wind:null,...o};
   opts.cdA=opts.area>0?1:0;
   let p=r,vel=v,t=0,peakQbar=0,peakHeating=0,exceedTime=null,entryVelocity=null,h=heightAbove(opts.radius,p);
   const sample=(pp,vv,tt)=>{const hh=heightAbove(opts.radius,pp),air=opts.air(hh),s=length(opts.wind?sub(vv,opts.wind):vv),q=0.5*air.density*s*s,heat=heatingProxy(air.density,s);
