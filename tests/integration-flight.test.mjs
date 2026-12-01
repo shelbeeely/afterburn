@@ -53,7 +53,7 @@ test('seeded Falcon 9 flight reaches orbit through the facade with the full even
 test('hold-downs release only once all nine Merlins are in mainstage; the stack stays on the pad until then',()=>{
   const s=nominalFlight();
   assert(trace.preRelease.every(p=>Math.abs(p.h)<1e-3),'no motion before hold-down release');
-  assert(at(s,'holddown-release')-at(s,'ignition')>=3,'engine start sequence precedes release');
+  assert(at(s,'holddown-release')-at(s,'ignition')>=2.5,'engine start sequence precedes release');
   assert.equal(trace.preRelease.at(-1).running,9);
   assert(trace.preRelease.some(p=>p.running<9),'release waited for the start transient');
 });
@@ -96,7 +96,7 @@ test('a pad failure during the terminal count keeps the hold-downs, latches ever
   const {triggerFailure}=await import('../dist/failure-sim.js');
   const s=createFlight(seededRandom(SEED),WEATHER,F9);
   while(s.phase==='loading')advanceFlight(s,DT);
-  for(let i=0;i<120*4;i++)advanceFlight(s,DT);
+  for(let i=0;i<120*2;i++)advanceFlight(s,DT);
   assert(!s.sim.liftedOff&&s.sim.engines.some(e=>e.thrust>0));
   assert(triggerFailure(s,()=>.5));
   assert.equal(s.failure.kind,'pad');assert.equal(s.failure.padSupported,true);assert.equal(s.failure.mountState,'intact');

@@ -33,9 +33,10 @@ import {airAt} from '../flight.js';
 const DEG=180/Math.PI;
 const RUNNING=new Set(['ignition','spinup','mainstage']);
 const SPIN=[0,0,OMEGA_EARTH];
-/* Terminal count handed to countdown.js: every earlier milestone is collapsed onto engine start, which is
-   commanded this many seconds before T-0 so the Merlin start sequence (propulsion.js) reaches mainstage. */
-export const TERMINAL_COUNT=6;
+/* Terminal count handed to countdown.js: every earlier milestone is collapsed onto the ignition command at T-3 s.
+   The Merlins arrive chilled (the countdown's engine-chill milestone runs during loading, minutes before T-0), so
+   TEA-TEB starts at once and the start sequence (propulsion.js) reaches mainstage before the T-0 health check. */
+export const TERMINAL_COUNT=3;
 /* Payload carried by the mission sim (kg, illustrative). Sized for margin with this model's illustrative engine
    performance (vacuum Isp about 317 s for the MVac stand-in), not a Falcon 9 capability figure. */
 export const MISSION_PAYLOAD=6000;
@@ -154,7 +155,8 @@ export function startMissionSim(sim,{fill=1,tankTemperature=90.2}={}){
   }
   stepTanks(sim.tanks,v.tanks,{dt:1e-3,ambientK:sim.temperature,pressurize:true});
   const ent=sim.entities[0];updateMass(sim,ent,false);
-  ent.body.fixed=clamp(sim,ent);ent.body.fixed(ent.body,sim.world.time);
+  ent.body.fixed=clamp(sim,ent);
+  for(let i=0;i<v.engines.length;i++)if(BOOSTER_ENGINES.includes(v.engines[i].id)){const e=sim.engines[i];e.mode='chill';e.timer=PROPULSION_DEFAULTS.chillTime+(v.engines[i].startTime??0);}ent.body.fixed(ent.body,sim.world.time);
   const o=TERMINAL_COUNT;
   sim.countdown=createCountdown({powerUp:o,propellantLoad:o,upperLoxLoad:o,engineChill:o,strongbackRetract:o,terminal:o,ignition:o,
     engineIds:[...BOOSTER_ENGINES],joints:v.joints,tanks:v.tanks,nominalChamberPressure:sim.nominal.m1d.chamberPressure,ambientK:sim.temperature});

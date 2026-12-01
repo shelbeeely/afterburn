@@ -115,7 +115,7 @@ Bodies and roles:
 
 Pad and countdown:
 - The hold-downs are a `fixed` clamp that follows the Earth.
-- `countdown.js` gets every milestone collapsed onto T-6 s (`TERMINAL_COUNT`). That leaves the propulsion start sequence time to reach mainstage before the T-0 health check, and release happens only when all nine engines are healthy.
+- `countdown.js` gets every milestone collapsed onto T-3 s (`TERMINAL_COUNT`). The booster Merlins are handed over already chilled (the engine-chill milestone falls during loading), so TEA-TEB starts at T-3 s and the start sequence reaches mainstage before the T-0 health check, and release happens only when all nine engines are healthy.
 - A scrub ends the facade flight.
 
 Guidance adaptations:
@@ -139,7 +139,7 @@ Facade (`dist/flight.js`):
 - The sim seed comes from the two rng draws `createFlight` already makes, so the shared rng is not advanced.
 
 Behaviour changes:
-- Lift-off now happens 6 s after engine start, at hold-down release. `tests/failure.test.mjs` burns 12 s for an airborne state.
+- Lift-off now happens 3 s after the ignition event, at hold-down release (legacy: about 2 s, when thrust exceeded weight). `tests/failure.test.mjs` burns 12 s for an airborne state.
 - Falcon 9 ends with upper-stage residuals and a separated payload. `tests/fleet.test.mjs` checks the upper-stage body mass for it.
 
 Performance: about 0.07-0.09 ms per 1/120 s step in Node with all five bodies, about 4-5 s of wall time for a whole mission.
