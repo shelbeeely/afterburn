@@ -46,7 +46,7 @@ export function telemetryBodies(view){let stack=null,booster=null,upper=null;
   return {booster:booster??stack,upper:upper??stack,stacked:!booster&&!upper&&!!stack};}
 
 /* Booster engines in map order: centre first (smallest radius), then the ring by angle. */
-function boosterEngines(body){const list=(body?.engines??[]).filter(e=>e.kind!=='MVac');return list.length>9?list.slice(0,9):list;}
+function boosterEngines(body){const list=(body?.engines??[]).filter(e=>e.kind!=='MVac');return list.length>9?mapOrder(list).slice(0,9):list;}
 function mapOrder(engines){const r=e=>Math.hypot(e.position?.[0]??0,e.position?.[2]??0),a=e=>Math.atan2(e.position?.[2]??0,e.position?.[0]??0);
   const sorted=[...engines].sort((x,y)=>r(x)-r(y));const centre=sorted.shift();sorted.sort((x,y)=>a(x)-a(y));return centre?[centre,...sorted]:[];}
 
