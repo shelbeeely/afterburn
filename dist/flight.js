@@ -39,14 +39,14 @@ s.sides.forEach((v,i)=>{if(s.sidePropellant[i]===0&&!s.dropped.some(d=>d.id==='s
 s.engine=engineAt(s,airAt(s.height,s.temperature).pressure,s.time);const pitchRate=.005*s.turn,targetPitch=Math.min(s.stage>0?1.3:.7,Math.max(0,s.time-3)*pitchRate);s.thrustAngle+=Math.max(-pitchRate*dt,Math.min(pitchRate*dt,targetPitch-s.thrustAngle));boosterStep(s,dt);
 if(s.upperCutoffTime!==null&&s.time-s.upperCutoffTime>=8){s.ended=true;s.phase='complete';event(s,'complete');}return s;}
 /* Facade: advance the legacy model, then record Earth-referenced telemetry for every body. */
-export function advanceFlight(s,dt){stepFlight(s,dt);if(!s.sim)recordLegacy(s.telemetry,s);return s;}
+export function advanceFlight(s,dt){stepFlight(s,dt);/* After a Falcon 9 failure the legacy failure model owns the state, so it records as before. */if(!s.sim||s.failure)recordLegacy(s.telemetry,s);return s;}
 
 /* Falcon 9: the trajectory comes from the mission sim (dist/sim/mission-sim.js): per-engine thrust and gimbal,
    tanks, mass properties, J2 gravity, winds, aero, attitude control, guidance and the mission sequencer, with
    every body in the ECI World. The legacy fields below are filled from it every step for existing consumers.
    Loading keeps the legacy thermal load() model; the loaded state is handed to the sim at ignition. */
 const COUNTDOWN_EVENTS=new Set(['health-check','holddown-release','hold-hold-hold','scrub']);
-function attachMission(s,rng,weather){const seed=Math.floor(rng()*4294967296)>>>0,sim=createMissionSim({streams:rngStreams(seed),weather,recorder:s.telemetry,payloadMass:MISSION_PAYLOAD});s.sim=sim;s.seed=seed;s.payload=MISSION_PAYLOAD;s.mission=sim.target;s.engines=[];s.simEvents=0;
+function attachMission(s,rng,weather){/* Seed from the two draws createFlight already made, so later draws from the shared rng are unchanged. */const seed=(Math.floor((s.heading/.3+.5)*4294967296)^Math.imul(Math.floor((s.turn-.85)/.3*4294967296),2654435761))>>>0,sim=createMissionSim({streams:rngStreams(seed),weather,recorder:s.telemetry,payloadMass:MISSION_PAYLOAD});s.sim=sim;s.seed=seed;s.payload=MISSION_PAYLOAD;s.mission=sim.target;s.engines=[];s.simEvents=0;
 /* Legacy heading (+x east, +z south) from the guidance launch azimuth (radians from north, Earth-relative). */
 const az=sim.ascent.azimuth.rotating;s.heading=Math.atan2(-Math.cos(az),Math.sin(az));s.turn=1;
 Object.defineProperty(s,'view',{get(){return missionView(s);},enumerable:false,configurable:true});}
@@ -57,7 +57,7 @@ function lumpedEngine(states,profile,pa){let thrust=0,flow=0,sum=0,lit=0;for(con
 function engineViews(s,sim){const specs=sim.vehicle.engines;for(let i=0;i<specs.length;i++){const e=sim.engines[i],sp=specs[i],v=s.engines[i]??(s.engines[i]={gimbal:[0,0],position:[0,0,0]});if(e.nozzle)for(const k in e.nozzle)v[k]=e.nozzle[k];v.id=e.id;v.kind=sp.kind;v.mode=e.mode;v.throttle=e.throttle;v.gimbal[0]=e.gimbal[0];v.gimbal[1]=e.gimbal[1];v.position[0]=sp.position[0];v.position[1]=sp.position[1];v.position[2]=sp.position[2];}s.engines.length=specs.length;}
 function legacyKinematics(target,pose,heading){const c=Math.cos(heading),n=Math.sin(heading),p=pose.position,v=pose.velocity;target.height=p[1];target.downrange=p[0]*c+p[2]*n;target.vx=v[0]*c+v[2]*n;target.vy=v[1];return {crossrange:-p[0]*n+p[2]*c,vCross:-v[0]*n+v[2]*c,angle:Math.atan2(pose.axis[0]*c+pose.axis[2]*n,pose.axis[1])};}
 function syncMission(s){const sim=s.sim,v=entity(sim,'vehicle'),b=v.body,booster=entity(sim,'stage0'),separated=sim.mission.t.separation!==null&&!!booster;
-s.time=sim.world.time;s.stage=separated?1:0;s.separated=separated;
+s.time=sim.world.time;s.stage=separated?1:0;s.separated=separated;if(sim.scrubbed&&!s.ended){s.ended=true;s.scrubbed=true;}
 const pose=padPose(sim,b,[0,separated?(s.stages[0].offset??45.5):0,0]),k=legacyKinematics(s,pose,s.heading);s.crossrange=k.crossrange;s.vCross=k.vCross;s.thrustAngle=k.angle;s.mass=b.mass;
 const tanks=sim.vehicle.tanks;let pb=0,pu=0,cb=0,cu=0;for(let i=0;i<tanks.length;i++){if(tanks[i].group==='booster'){pb+=sim.tanks[i].mass;cb+=tanks[i].capacity;}else{pu+=sim.tanks[i].mass;cu+=tanks[i].capacity;}}
 /* Legacy stage propellant keeps the fleet definition's scale (fraction of each stage's capacity). */
@@ -66,10 +66,11 @@ s.tankTemperature=sim.tanks[tanks.findIndex(t=>t.id==='booster-lox')].wallTemper
 const live=sim.engines.filter((e,i)=>(sim.vehicle.engines[i].kind==='MVac')===separated);s.engine=lumpedEngine(live,s.stages[s.stage].engine,v.sense.air?.pressure??101325);engineViews(s,sim);
 if(booster){let d=s.dropped.find(x=>x.id==='stage0');if(!d){d={id:'stage0',center:[0,0,0],angularVelocity:[0,0,0],created:s.time,heading:s.heading};s.dropped.push(d);s.booster=d;}
 const bp=padPose(sim,booster.body),bk=legacyKinematics(d,bp,s.heading);d.mass=booster.body.mass;d.position=bp.position;d.velocity=bp.velocity;d.rotation=bp.quaternion;d.angle=bk.angle;if(!s.lastSeparation)s.lastSeparation={body:d,normal:pose.axis,initialGap:s.stages[0].offset??45.5};}
-s.phase=sim.legacyPhase;
+if(!sim.liftedOff){/* Clamped to the pad: report exact rest (the ECI round trip leaves ~1e-14 m/s of noise, which failure-sim would read as lift-off). */s.height=0;s.downrange=0;s.crossrange=0;s.vx=0;s.vy=0;s.vCross=0;s.thrustAngle=0;}
+s.phase=s.scrubbed?'complete':sim.legacyPhase;
 for(;s.simEvents<sim.events.length;s.simEvents++){const e=sim.events[s.simEvents];if(e.tMinus!==undefined&&!COUNTDOWN_EVENTS.has(e.type))continue;const ev={...e,time:e.time};delete ev.tMinus;delete ev.simTime;delete ev.realTime;s.events.push(ev);
 if(e.type==='booster-cutoff')s.cutoffTime=e.time;else if(e.type==='separation')s.separationTime=e.time;else if(e.type==='upper-ignition'){s.upperIgnitionTime=e.time;s.stageClock=e.time;}else if(e.type==='upper-cutoff')s.upperCutoffTime=e.time;else if(e.type==='complete'){s.ended=true;s.phase='complete';}}
 for(let i=s.telemetry.events.length;i<s.events.length;i++)s.telemetry.event(s.events[i]);}
-function missionView(s){const sim=s.sim;if(!sim.started)return null;if(s.viewCache&&s.viewCache.step===sim.steps)return s.viewCache.view;const c=s.viewCache??(s.viewCache={step:-1,view:null,origin:createRenderOrigin(),bodies:[]});
+function missionView(s){const sim=s.sim;/* The sim stops at a failure (the legacy failure model takes over), so it has no current view then. */if(!sim.started||s.failure)return null;if(s.viewCache&&s.viewCache.step===sim.steps)return s.viewCache.view;const c=s.viewCache??(s.viewCache={step:-1,view:null,origin:createRenderOrigin(),bodies:[]});
 updateOrigin(c.origin,{focusEcef:entity(sim,'vehicle').sense.ecef??null});c.bodies.length=0;for(const e of sim.entities)c.bodies.push({body:e.body,role:e.role,engines:e.engineStates,engineSpecs:e.engineSpecs,tanks:e.tankStates,tankSpecs:e.tankSpecs});
 c.view=buildFlightView({world:sim.world,phase:sim.phase,bodies:c.bodies,origin:c.origin,focus:'vehicle',events:sim.events,surfaceK:sim.temperature,wind:sim.wind.windAt},c.view);c.step=sim.steps;return c.view;}
