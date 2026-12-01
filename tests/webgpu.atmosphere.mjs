@@ -37,7 +37,7 @@ const row=Math.ceil(W*4/256)*256,buf=device.createBuffer({size:row*H,usage:GPUBu
 enc.copyTextureToBuffer({texture:context.last},{buffer:buf,bytesPerRow:row,rowsPerImage:H},[W,H]);device.queue.submit([enc.finish()]);await buf.mapAsync(GPUMapMode.READ);
 const raw=new Uint8Array(buf.getMappedRange()),out=new Uint8Array(W*H*4);for(let y=0;y<H;y++)out.set(raw.subarray(y*row,y*row+W*4),y*W*4);
 if(context.config.format.startsWith('bgra'))for(let k=0;k<out.length;k+=4){const b=out[k];out[k]=out[k+2];out[k+2]=b;}
-fs.writeFileSync(process.env.OUT??'/tmp/claude-0/-home-user-afterburn/3eaf3820-21ef-5a29-9deb-1d7762cd05e7/scratchpad/atmo.rgba',out);
+if(process.env.OUT)fs.writeFileSync(process.env.OUT,out);
 console.log({format:context.config.format,errors:errors.slice(0,5),sample:[...out.subarray((10*W+240)*4,(10*W+240)*4+4)],mid:[...out.subarray((150*W+60)*4,(150*W+60)*4+4)],box:[...out.subarray((140*W+240)*4,(140*W+240)*4+4)],ground:[...out.subarray((300*W+240)*4,(300*W+240)*4+4)]});
 const px=(x,y)=>{const k=(y*W+x)*4;return .2126*out[k]+.7152*out[k+1]+.0722*out[k+2];};
 if(errors.length)throw new Error('GPU errors: '+errors.join('\n'));
