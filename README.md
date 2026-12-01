@@ -39,6 +39,8 @@ The integration uses Three.js's pinned backend render-target texture interface; 
 | Discovery | NASA-derived generic Shuttle geometry with Discovery label | Solid boosters, external tank, orbiter propulsion |
 | Atlantis | Same generic NASA geometry with Atlantis label | Solid boosters, external tank, orbiter propulsion |
 
+Launches currently fly **Falcon 9 only** while it receives the full-mission model. The other vehicles above, their definitions and their assets remain in the repository, pending upgrade; they are not picked at random, and `?vehicle=` with any other id falls back to Falcon 9.
+
 The Shuttle source is **NASA / Michael D. Carbajal, Space Shuttle (A)**: https://science.nasa.gov/3d-resources/space-shuttle-a/ . The source GLB is retained under `sources/`; `scripts/prepare-shuttle.py` uses NumPy and DracoPy to decode, orient, scale and split it into local gzip-compressed binary meshes. Materials are authored here because the source had no embedded image textures. Discovery and Atlantis are not individually scanned replicas. Attribution is also in `dist/assets/CREDITS.txt`. Other vehicles are independently authored representations, not CAD or photogrammetry.
 
 ## Separation behavior
@@ -208,7 +210,7 @@ The current local-shell model supersedes the earlier authored whole-stage releas
 
 ### Roadmap implementation: measurement and rendering correctness
 
-Opt-in performance/replay mode is available with `?diagnostics=1&seed=42&vehicle=falcon9&weather=1`. Without these parameters, the normal Launch-first interface and randomized launches remain. `seed` is an unsigned 32-bit integer; `vehicle` uses a fleet ID and `weather` a preset index. Fixed controls reproduce initial weather/vehicle/flight inputs; failure trigger time and frame-dependent particle placement are not a full deterministic replay of every rendered pixel.
+Opt-in performance/replay mode is available with `?diagnostics=1&seed=42&vehicle=falcon9&weather=1`. Without these parameters, the normal Launch-first interface and randomized launches remain. `seed` is an unsigned 32-bit integer; `vehicle` uses a fleet ID (any ID other than `falcon9` currently falls back to Falcon 9) and `weather` a preset index. `fault` (lowercase id), `mission` (`leo`/`gto`), `recovery` (`rtls`/`asds`/`expend`) and `analysis=1` are parsed and validated for the full-mission simulation; invalid values are ignored. Fixed controls reproduce initial weather/vehicle/flight inputs; failure trigger time and frame-dependent particle placement are not a full deterministic replay of every rendered pixel.
 
 The diagnostic panel saves a local JSON report. No telemetry is transmitted. The bounded rolling window contains 7,200 presented frames (a complete launch at 30 fps); the last completed launch is preserved with p90 cadence and quality-level changes, phase/stage/time and quality context, CPU update/encoding costs, queue-completion latency, cadence percentiles, queried device features/limits, and optional GPU timestamps. GPU query readback uses a three-slot ring and never waits in the frame loop; unavailable timestamp support is reported explicitly. `frame` GPU measurements bracket the queue interval including geometry and potential queue gaps, not pure GPU active time. Native pass timings isolate exhaust, failure, light updates, clouds/steam, particles, bloom, composition and antialiasing. Cadence uses rAF/submission boundaries, not display scanout.
 

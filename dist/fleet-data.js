@@ -10,4 +10,8 @@ export const FLEET=[
 {id:'shuttle-discovery',name:'Space Shuttle Discovery',height:56,payload:15000,orbiter:'Discovery',stages:[{...stage(26000,720000,engine(3,1.2,69,20e6,650,3500),0),separation:'tank',centerOfMass:[0,28,-4.5]},stage(80000,6000,engine(2,.35,35,1e6),0)],sides:[{dryMass:85000,propellant:500000,engine:solid,x:-7.75,centerOfMass:[0,24,-1.9]},{dryMass:85000,propellant:500000,engine:solid,x:7.75,centerOfMass:[0,24,-1.9]}]},
 {id:'shuttle-atlantis',name:'Space Shuttle Atlantis',height:56,payload:15000,orbiter:'Atlantis',stages:[{...stage(26000,720000,engine(3,1.2,69,20e6,650,3500),0),separation:'tank',centerOfMass:[0,28,-4.5]},stage(80000,6000,engine(2,.35,35,1e6),0)],sides:[{dryMass:85000,propellant:500000,engine:solid,x:-7.75,centerOfMass:[0,24,-1.9]},{dryMass:85000,propellant:500000,engine:solid,x:7.75,centerOfMass:[0,24,-1.9]}]}
 ];
-export function pickVehicle(random=Math.random,lastId=null){const choices=FLEET.filter(v=>v.id!==lastId);return choices[Math.floor(random()*choices.length)]??choices[0];}
+/* Launches fly Falcon 9 only. The other definitions and assets stay for tests and a later upgrade to the full-mission model; they are not selectable. */
+export const ACTIVE_VEHICLES=Object.freeze(['falcon9']);
+export function activeVehicle(id){return FLEET.find(v=>v.id===id&&ACTIVE_VEHICLES.includes(v.id))??FLEET.find(v=>v.id===ACTIVE_VEHICLES[0]);}
+/* random and lastId are kept for the caller's signature; with one active vehicle a repeat is intended. */
+export function pickVehicle(random=Math.random,lastId=null){const choices=FLEET.filter(v=>ACTIVE_VEHICLES.includes(v.id));return choices[Math.floor(random()*choices.length)]??choices[0];}
