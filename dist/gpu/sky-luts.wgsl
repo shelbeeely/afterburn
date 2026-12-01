@@ -11,7 +11,9 @@ struct Atmo {
   ozone:vec4f,    // rgb ozone absorption at the layer peak (1/m), w peak altitude (m)
   light:vec4f,    // rgb sun illuminance in scene units, w sun angular radius (rad)
   ground:vec4f,   // rgb ground albedo, w planet radius (m)
-  tint:vec4f,     // rgb weather tint, w atmosphere thickness (m)
+  tint:vec4f,     // rgb weather tint at the horizon, w atmosphere thickness (m)
+  aerosol:vec4f,  // rgb aerosol spectral factor (Angstrom), w unused
+  tintTop:vec4f,  // rgb weather tint toward the zenith (composite only)
 };
 @group(0) @binding(0) var<uniform> atmo:Atmo;
 @group(0) @binding(1) var lutSampler:sampler;
@@ -32,8 +34,8 @@ fn density(h:f32)->vec3f{
   let hh=max(h,0.);
   return vec3f(exp(-hh/atmo.rayleigh.w),exp(-hh/atmo.mie.z),max(0.,1.-abs(hh-atmo.ozone.w)/15000.));
 }
-fn scattering(d:vec3f)->vec3f{return atmo.rayleigh.rgb*d.x+vec3f(atmo.mie.x*d.y);}
-fn extinction(d:vec3f)->vec3f{return atmo.rayleigh.rgb*d.x+vec3f(atmo.mie.y*d.y)+atmo.ozone.rgb*d.z;}
+fn scattering(d:vec3f)->vec3f{return atmo.rayleigh.rgb*d.x+atmo.mie.x*atmo.aerosol.rgb*d.y;}
+fn extinction(d:vec3f)->vec3f{return atmo.rayleigh.rgb*d.x+atmo.mie.y*atmo.aerosol.rgb*d.y+atmo.ozone.rgb*d.z;}
 
 // Ray/sphere distances written with altitudes so that differences of Earth radii stay exact in f32.
 fn distTop(h:f32,mu:f32)->f32{let r=Rg()+h;let disc=(Htop()-h)*(Rt()+r)+r*r*mu*mu;return max(0.,-r*mu+sqrt(max(disc,0.)));}
@@ -56,7 +58,8 @@ fn transmittanceUV(h:f32,mu:f32)->vec2f{
   return vec2f((d-dmin)/max(dmax-dmin,1.),rho/H);
 }
 fn transmittanceAt(h:f32,mu:f32)->vec3f{return textureSampleLevel(transmittanceTex,lutSampler,transmittanceUV(h,mu),0.).rgb;}
-fn multiScatterAt(h:f32,cosSun:f32)->vec3f{return textureSampleLevel(multiScatterTex,lutSampler,vec2f(cosSun*.5+.5,clamp(h/Htop(),0.,1.)),0.).rgb;}
+/* texel centres hold the LUT end values (sub-UV), so ground level and cosSun=+-1 are exact */
+fn multiScatterAt(h:f32,cosSun:f32)->vec3f{let x=vec2f(cosSun*.5+.5,clamp(h/Htop(),0.,1.));return textureSampleLevel(multiScatterTex,lutSampler,(x*31.+.5)/32.,0.).rgb;}
 
 fn rayleighPhase(c:f32)->f32{return 3./(16.*PI)*(1.+c*c);}
 fn miePhase(c:f32)->f32{let g=atmo.mie.w;let g2=g*g;return 3./(8.*PI)*((1.-g2)*(1.+c*c))/((2.+g2)*pow(max(1.+g2-2.*g*c,1.e-4),1.5));}
@@ -74,7 +77,7 @@ fn miePhase(c:f32)->f32{let g=atmo.mie.w;let g2=g*g;return 3./(8.*PI)*((1.-g2)*(
 
 @compute @workgroup_size(8,8) fn multiScatterLUT(@builtin(global_invocation_id) id:vec3u){
   let size=textureDimensions(outMultiScatter);if(any(id.xy>=size)){return;}
-  let uv=(vec2f(id.xy)+.5)/vec2f(size);
+  let uv=vec2f(id.xy)/vec2f(size-vec2u(1u));
   let cosSun=uv.x*2.-1.;let h=max(uv.y*Htop(),10.);
   let sun=vec3f(sqrt(max(0.,1.-cosSun*cosSun)),cosSun,0.);let origin=vec3f(0.,Rg()+h,0.);
   let N=64;let steps=20;var L2=vec3f(0.);var fms=vec3f(0.);
@@ -126,7 +129,7 @@ fn miePhase(c:f32)->f32{let g=atmo.mie.w;let g2=g*g;return 3./(8.*PI)*((1.-g2)*(
     let hs=altAlong(h,mu,t);let up=normalize(origin+d*t);let cs=dot(up,sun);
     let dens=density(hs);let ext=max(extinction(dens),vec3f(1.e-12));let sampleT=exp(-ext*dt);
     let lit=transmittanceAt(hs,cs)*select(1.,0.,distGround(hs,cs)>=0.);
-    let S=(atmo.rayleigh.rgb*dens.x*pr+vec3f(atmo.mie.x*dens.y*pm))*lit+scattering(dens)*multiScatterAt(hs,cs);
+    let S=(atmo.rayleigh.rgb*dens.x*pr+atmo.mie.x*atmo.aerosol.rgb*dens.y*pm)*lit+scattering(dens)*multiScatterAt(hs,cs);
     L+=T*(S-S*sampleT)/ext;T*=sampleT;
   }
   textureStore(outSkyView,id.xy,vec4f(L,T.g));

@@ -15,7 +15,7 @@ struct Frame { inverseProjection:mat4x4f,cameraWorld:mat4x4f,eyeTime:vec4f,sunDi
 // Camera auto-exposure multiplier from gpu/exposure.wgsl (1 = base exposure).
 @group(0) @binding(14) var<storage,read> adapt:vec4f;
 // Physically based sky (gpu/sky-luts.wgsl): per-frame sky-view LUT, transmittance LUT and their parameters.
-struct Atmo { sun:vec4f,rayleigh:vec4f,mie:vec4f,ozone:vec4f,light:vec4f,ground:vec4f,tint:vec4f };
+struct Atmo { sun:vec4f,rayleigh:vec4f,mie:vec4f,ozone:vec4f,light:vec4f,ground:vec4f,tint:vec4f,aerosol:vec4f,tintTop:vec4f };
 @group(0) @binding(15) var skyView:texture_2d<f32>;
 @group(0) @binding(16) var transmittanceLut:texture_2d<f32>;
 @group(0) @binding(17) var<uniform> atmo:Atmo;
@@ -24,17 +24,21 @@ struct V{@builtin(position) p:vec4f,@location(0) uv:vec2f};
 /* Sky from the LUTs at the CAMERA altitude (pad to orbit). Same parameterisations as sky-luts.wgsl. */
 fn skyAltitude()->f32{return max(u.eyeTime.y,10.);}
 fn skyGroundDist(h:f32,mu:f32)->f32{if(mu>=0.){return -1.;}let r=atmo.ground.w+h;let disc=r*r*mu*mu-h*(r+atmo.ground.w);if(disc<0.){return -1.;}return max(0.,-r*mu-sqrt(disc));}
-fn skyTransmittance(hIn:f32,mu:f32)->vec3f{let Rg=atmo.ground.w;let Ht=atmo.tint.w;let h=clamp(hIn,0.,Ht);let r=Rg+h;let H=sqrt(Ht*(Ht+2.*Rg));let rho=sqrt(h*(r+Rg));let d=max(0.,-r*mu+sqrt(max((Ht-h)*(Rg+Ht+r)+r*r*mu*mu,0.)));let dmin=Ht-h;let dmax=rho+H;return textureSampleLevel(transmittanceLut,linearSampler,vec2f((d-dmin)/max(dmax-dmin,1.),rho/H),0.).rgb;}
+fn skyTransmittance(hIn:f32,muIn:f32)->vec3f{let Rg=atmo.ground.w;let Ht=atmo.tint.w;var mu=muIn;
+ /* above the atmosphere: transmittance from where the ray enters it, or none if it misses */
+ if(hIn>Ht){let r0=Rg+hIn;let disc=(Ht-hIn)*(Rg+Ht+r0)+r0*r0*mu*mu;let t0=-r0*mu-sqrt(max(disc,0.));if(disc<0.||t0<0.){return vec3f(1.);}mu=clamp((r0*mu+t0)/(Rg+Ht),-1.,1.);}
+ let h=clamp(hIn,0.,Ht);let r=Rg+h;let H=sqrt(Ht*(Ht+2.*Rg));let rho=sqrt(h*(r+Rg));let d=max(0.,-r*mu+sqrt(max((Ht-h)*(Rg+Ht+r)+r*r*mu*mu,0.)));let dmin=Ht-h;let dmax=rho+H;return textureSampleLevel(transmittanceLut,linearSampler,vec2f((d-dmin)/max(dmax-dmin,1.),rho/H),0.).rgb;}
 fn skyViewUV(ray:vec3f)->vec2f{let h=skyAltitude();let r=atmo.ground.w+h;let beta=acos(clamp(sqrt(h*(r+atmo.ground.w))/r,-1.,1.));let zh=3.14159265-beta;let zen=acos(clamp(ray.y,-1.,1.));
  let v=select(.5+.5*sqrt(max(zen-zh,0.)/beta),.5-.5*sqrt(max(1.-zen/zh,0.)),zen<zh);let hx=length(ray.xz);let sx=length(atmo.sun.xz);let cosAz=select(1.,dot(ray.xz,atmo.sun.xz)/max(hx*sx,1.e-9),hx>1.e-5&&sx>1.e-5);return vec2f(sqrt(clamp(.5-.5*cosAz,0.,1.)),v);}
 /* Below ~12 km the scene's own terrain fills the lower view, so sky lookups lean toward the horizon as
    before; higher up the true below-horizon path (planet limb, ground) is used. */
+fn skyTint(dir:vec3f)->vec3f{return mix(atmo.tint.rgb,atmo.tintTop.rgb,sqrt(clamp(dir.y,0.,1.)));}
 fn skyLow()->f32{return 1.-smoothstep(8000.,16000.,u.eyeTime.y);}
-fn sky(ray:vec3f)->vec3f{let h=skyAltitude();let dir=normalize(mix(ray,vec3f(ray.x,max(ray.y,0.),ray.z),skyLow()));let L=textureSampleLevel(skyView,linearSampler,skyViewUV(dir),0.);var c=L.rgb*atmo.light.rgb;
+fn sky(ray:vec3f)->vec3f{let h=skyAltitude();let dir=normalize(mix(ray,vec3f(ray.x,max(ray.y,.002),ray.z),skyLow()));let L=textureSampleLevel(skyView,linearSampler,skyViewUV(dir),0.);var c=L.rgb*atmo.light.rgb;
  let ground=skyGroundDist(h,dir.y);
  if(ground<0.){let cs=dot(dir,normalize(atmo.sun.xyz));let ang=atmo.light.w;let disk=smoothstep(cos(ang*1.25),cos(ang*.75),cs);c+=atmo.light.rgb*skyTransmittance(h,dir.y)*disk*(60.*(.4+.6*sqrt(max(0.,1.-(1.-cs)/(1.-cos(ang))))));}
  else{let p=vec3f(0.,atmo.ground.w+h,0.)+dir*ground;let cs=dot(normalize(p),normalize(atmo.sun.xyz));c+=atmo.ground.rgb/3.14159265*atmo.light.rgb*skyTransmittance(0.,cs)*max(cs,0.)*L.a;}
- return c*atmo.tint.rgb;}
+ return c*skyTint(dir);}
 fn flow(p:vec3f,scale:f32)->vec3f{return (p-vec3f(u.top.w,0.,u.top.w*.2)*u.eyeTime.w)*scale+vec3f(u.horizon.w*.13,u.horizon.w*.071,u.horizon.w*.21);}
 fn bankUV(uv:vec3f,frame:f32)->vec3f{let f=floor(frame);let tile=vec3f(f-2.*floor(f/2.),floor(f/2.)-3.*floor(f/6.),floor(f/6.));let size=vec3f(textureDimensions(smokeDensity))/vec3f(2.,3.,2.);return (clamp(uv,.5/size,vec3f(1.)-.5/size)+tile)/vec3f(2.,3.,2.);}
 fn steamAt(uv:vec3f)->f32{if(u.steam.y<1.5){return textureSampleLevel(smokeDensity,mediumSampler,uv,0.).r;}let f=min(u.steam.x,u.steam.y-1.);return mix(textureSampleLevel(smokeDensity,mediumSampler,bankUV(uv,f),0.).r,textureSampleLevel(smokeDensity,mediumSampler,bankUV(uv,min(floor(f)+1.,u.steam.y-1.)),0.).r,fract(f));}
@@ -72,11 +76,12 @@ fn filmic(c:vec3f)->vec3f{let L=max(dot(c,vec3f(.2126,.7152,.0722)),1.e-5);let L
 // horizon, so haze takes on the sky's colour and brightens toward the sun). Grows with viewing distance
 // and thins with altitude; long-lens shots of a distant vehicle are veiled, nearby pad shots barely.
 fn hazeTransmittance(ray:vec3f,distance:f32)->f32{
- /* aerial perspective: Rayleigh + weather aerosol (green channel) through exponential layers between the
+ /* aerial perspective: Rayleigh (green) + the weather's boundary-layer haze (u.haze, as before; deliberately
+    denser than the LUT's column aerosol, which is tuned for sky colour; hazeColor is per unit opacity) through exponential layers between the
     eye and the point; the in-scattered light comes from the sky-view LUT in hazeColor */
- let h0=max(u.eyeTime.y,0.);let h1=max(u.eyeTime.y+ray.y*distance,0.);let dh=h1-h0;let Hr=max(atmo.rayleigh.w,100.);let Hm=max(atmo.mie.z,100.);
+ let h0=max(u.eyeTime.y,0.);let h1=max(u.eyeTime.y+ray.y*distance,0.);let dh=h1-h0;let Hr=max(atmo.rayleigh.w,100.);let Hm=max(u.haze.y,100.);
  let lr=select(Hr*(exp(-h0/Hr)-exp(-h1/Hr))/dh,exp(-h0/Hr),abs(dh)<1.);let lm=select(Hm*(exp(-h0/Hm)-exp(-h1/Hm))/dh,exp(-h0/Hm),abs(dh)<1.);
- return exp(-(atmo.rayleigh.g*max(lr,0.)+atmo.mie.y*max(lm,0.))*distance);}
+ return exp(-(atmo.rayleigh.g*max(lr,0.)+u.haze.x*max(lm,0.))*distance);}
 // Heat shimmer: refractive deflection (radians) of light through hot exhaust gas and through the warm
 // turbulent layer near the ground. Expressed as angles and converted to pixels with the lens's field of
 // view, so the same physical shimmer is barely visible on a wide lens and obvious on a long one.
@@ -90,7 +95,7 @@ fn shimmer(uv:vec2f,ray:vec3f)->vec2f{
  return deflection/max(radPerPixel,1.e-7)/vec2f(max(u.viewport.x,1.),max(u.viewport.y,1.));}
 /* In-scattered radiance per unit (1 - transmittance): the LUT's full-path in-scatter divided by its
    full-path opacity, so a point at the end of the path (ground, limb) receives exactly the LUT value. */
-fn hazeColor(ray:vec3f)->vec3f{let low=skyLow();let dir=normalize(mix(ray,vec3f(ray.x,max(ray.y,0.)*.25+.02,ray.z),low));let L=textureSampleLevel(skyView,linearSampler,skyViewUV(dir),0.);return L.rgb*atmo.light.rgb*atmo.tint.rgb/max(1.-L.a,mix(.05,.6,low));}
+fn hazeColor(ray:vec3f)->vec3f{let low=skyLow();let dir=normalize(mix(ray,vec3f(ray.x,max(ray.y,0.)*.25+.02,ray.z),low));let L=textureSampleLevel(skyView,linearSampler,skyViewUV(dir),0.);return L.rgb*atmo.light.rgb*skyTint(dir)/max(1.-L.a,mix(.05,.6,low));}
 fn linearDepth(d:f32)->f32{if(d>.999999){return 1.e7;}let p=u.inverseProjection*vec4f(0.,0.,d,1.);return -p.z/p.w;}
 @fragment fn fs(v:V)->@location(0) vec4f{let dims=vec2i(textureDimensions(depth));let xy=clamp(vec2i(v.uv*vec2f(dims)),vec2i(0),dims-vec2i(1));let center=textureLoad(depth,xy,0);let q=u.inverseProjection*vec4f(v.uv.x*2.-1.,1.-v.uv.y*2.,1.,1.);let ray=normalize((u.cameraWorld*vec4f(normalize(q.xyz/q.w),0.)).xyz);let distortedUV=clamp(v.uv+shimmer(v.uv,ray),vec2f(0.),vec2f(1.));var col=textureSampleLevel(scene,linearSampler,distortedUV,0.).rgb;
  /* Shutter motion blur from camera movement: reproject this pixel with last frame's view-projection and
