@@ -32,6 +32,10 @@ test('slots follow body-frame position, not list order; throttle and gimbal are 
   const p=packEngines(cases.sea,views,1.18);
   assert.equal(p.weights[8],.5);assert.ok(Math.abs(p.tiltX[8]-Math.sin(.05))<1e-12);assert.ok(Math.abs(p.tiltZ[8]-Math.sin(.02))<1e-12);
   assert.deepEqual(p.weights.slice(0,8),[1,1,1,1,1,1,1,1]);
+  const nudged=octaweb();nudged[1].position=[2*Math.cos(.80),0,2*Math.sin(.80)];nudged[0].position=[2*Math.cos(.70),0,2*Math.sin(.70)];nudged[0].mode='failed';/* both round to slot 0/1 region; collision goes to the nearest free slot */
+  const np=packEngines(cases.sea,nudged,1.18);assert.deepEqual(np.weights,[1,0,1,1,1,1,1,1,1],"failed engine keeps its own slot; the colliding one takes the nearest free slot");
+  const five=Array.from({length:5},(_,k)=>({id:'e'+k,kind:'M1D',mode:k===0?'failed':'mainstage',throttle:1,gimbal:[0,0],position:k===0?[0,0,0]:[2*Math.cos((k-1)*Math.PI/2),0,2*Math.sin((k-1)*Math.PI/2)]}));
+  assert.deepEqual(packEngines({...cases.sea,engineCount:5},five,1.18).weights.slice(0,5),[1,1,1,1,0],'5-engine centre maps to slot 4 by position');
   const half=packEngines(cases.sea,octaweb('mainstage',.6),1.18);assert.equal(half.power,.6);assert.deepEqual(half.weights,new Array(9).fill(1));
 });
 
@@ -67,6 +71,6 @@ test('generated WGSL carries the per-engine uniforms; vehicles.js passes views o
   const ex=JSON.parse(fs.readFileSync(new URL('../dist/gpu/exhaust.json',import.meta.url)));
   for(const n of Object.keys(NEUTRAL))assert.ok(ex.fields.some(f=>f.name===n),n);
   const src=fs.readFileSync(new URL('../dist/vehicles.js',import.meta.url),'utf8');
-  assert.match(src,/!flight\.failure&&!this\.propulsionFailed&&e\.stageIndex===flight\.stage&&Array\.isArray\(flight\.engines\)/);
+  assert.match(src,/!flight\.failure&&!this\.propulsionFailed&&e\.stageIndex===flight\.stage&&!d\.sides\.length&&Array\.isArray\(flight\.engines\)/);
   assert.match(src,/e\.update\(state,camera,clock,twilight,views\)/);
 });
