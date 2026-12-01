@@ -58,7 +58,7 @@ const CSS=`#hud{position:fixed;left:0;right:0;bottom:0;pointer-events:none;font:
 #hud.on{opacity:1}#hud .row{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px}
 #hud .timeline{position:relative;height:22px;margin:0 4px 6px;display:flex;justify-content:space-between;align-items:center}
 #hud .timeline:before{content:'';position:absolute;left:0;right:0;top:50%;height:1px;background:#ffffff40}
-#hud .ms{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:8.5px;color:#ffffff70;text-shadow:0 1px 2px #000}
+#hud .ms{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:8.5px;color:#ffffffb0;text-shadow:0 1px 2px #000,0 0 4px #000a}
 #hud .ms i{width:7px;height:7px;border-radius:50%;border:1px solid #ffffff90;background:#0b0f14}#hud .ms.done{color:#fff}#hud .ms.done i{background:#fff;box-shadow:0 0 6px #fff8}
 #hud .ms span{position:absolute;bottom:11px;white-space:nowrap}
 #hud .panel{background:linear-gradient(#0b1017cc,#0b1017ee);border:1px solid #ffffff22;border-radius:6px;padding:7px 9px;min-width:0;backdrop-filter:blur(8px)}#hud .panel.dim{opacity:.38}
