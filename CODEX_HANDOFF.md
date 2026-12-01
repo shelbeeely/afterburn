@@ -59,6 +59,8 @@ Tests are in `tests/aero-wind.test.mjs`:
 - grid-fin cross-range has the expected sign and disappears with zero deflection;
 - the stack's crosswind stability follows CoP versus CoM;
 - wind is seeded, independent of other streams, and has a jet peak.
+### Unit 11: countdown
+`dist/sim/countdown.js` (`createCountdown(options, rng)`, `countdownStep(c, input)`) is the T-clock: power-up, RP-1 and LOX load gated on transfer-line chilldown temperature, second-stage LOX load, engine chill, strongback retract, terminal count from T-60 s (real time; earlier ground time is compressed by `timeCompression`, reported with `dtSim` for stepping tanks), ignition of all booster engines at T-3 s and hold-down release at T-0 only if every engine is in mainstage within chamber-pressure limits. Otherwise it aborts (engines shut down, clamps intact, safing vents, `hold-hold-hold`) and scrubs. Seeded technical holds and upper-level wind holds resume, recycle to T-10 min or scrub when the hold window or recycle limit runs out. Commands use the shared mission shape plus `load` (fill rates, pressurize), `vent` and `engines.chill`. All limits and timings are illustrative. Not yet wired into flight.js. Tests: `tests/countdown.test.mjs`.
 
 ## Immediate priorities
 1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
