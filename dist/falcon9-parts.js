@@ -166,7 +166,7 @@ function interstage(q){const I=PARTS_GEOMETRY.interstage,R=PARTS_GEOMETRY.radius
 export const FAIRING_DECAL={a:{u:.5,v:0,w:.25,h:.5},b:{u:.75,v:0,w:.25,h:.5}};
 export function fairingProfile(n){const F=PARTS_GEOMETRY.fairing,Rb=F.radius,L=F.length,Ro=(Rb*Rb+L*L)/(2*Rb),out=[[Rb,F.base]];
   const cyl=Math.max(1,Math.round(n/5));for(let i=1;i<=cyl;i++)out.push([Rb,F.base+(F.ogiveStart-F.base)*i/cyl]);
-  for(let i=1;i<=n;i++){const x=L*(1-(1-i/n)**1.35)*.985,r=Math.sqrt(Ro*Ro-(L-x)**2)+Rb-Ro;out.push([r,F.ogiveStart+x]);}
+  for(let i=1;i<=n;i++){const x=L*(1-(1-i/n)**1.35)*.985,r=Math.sqrt(Ro*Ro-x*x)+Rb-Ro;/* tangent ogive, x from its base */out.push([r,F.ogiveStart+x]);}
   const [rt,yt]=out[out.length-1];out.push([rt*.55,yt+rt*.3],[0,yt+rt*.42]);return out;}
 function fairing(half,q){const segs=LOD(q,[80,36,16]),n=LOD(q,[28,12,6]),th=.035,gap=.0035,b=new Builder();
   const t0=(half==='a'?0:Math.PI)+gap,t1=t0+Math.PI-2*gap,prof=fairingProfile(n);
