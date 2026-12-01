@@ -25,6 +25,17 @@ The project is moving to a full Falcon 9 mission simulation in nine phases (0-8)
 
 Phase 0 (landed): `dist/sim/` holds the double-precision core: `geo.js` (WGS84, ECEF/ECI/ENU, LC-39A frame, legacy pad-local mapping), `gravity.js` (point mass + J2), `rigid-body.js` (6-DOF RK4, quaternion attitude, Euler equations), `clock.js` (fixed 1/120 s step with pause, single-step, time scale and per-frame cap; `app.js` now uses it, exposed as `globalThis.afterburnClock`), `world.js` (all bodies advance every step), `recorder.js` (bounded 10 Hz telemetry with CSV/JSON export). `advanceFlight` is now a facade: it steps the legacy 2D pad-local model and records Earth-referenced telemetry for the active vehicle and each dropped body into `flight.telemetry`. The legacy model still produces the trajectory; the 6-DOF World takes over in Phases 1-2. `rngStreams(seed)` in `scenarios.js` provides independent named RNG streams for new consumers. Tests: `tests/sim-core.test.mjs`.
 
+### Unit 6: aero-wind
+`dist/sim/wind.js`: `createWind(rng, weather)` returns `windAt(altitude, t)` in ENU m/s, plus `meanAt` and `gustSigma`. The profile has a surface wind from `weather.wind` at 10 m, a log-law boundary layer with veer, and a jet-stream peak at about 10.5–14 km whose direction differs from the surface wind. It decays above 20 km. Dryden-shaped gusts come from a fixed sinusoid bank, so they are deterministic and continuous in time. Use the stream `rngStreams(seed)('wind')`.
+
+`dist/sim/aero.js`: `aeroLoads` returns body-frame force and moment about the body origin; shift the moment with `momentAbout(loads, com)`. Configs are stack, booster-nose and booster-tail (same geometry; the leading end comes from the flow), upper, fairing-half and payload. The model uses Mach-shaped axial drag, slender-body plus crossflow normal force, deployed-leg drag, and `GRID_FINS` lattice-fin forces with reduced transonic effectiveness. The fin actuator is `stepFins` / `createFinStates` (rate limit, lag, stuck). `jointAeroLoad(loads, station)` gives aero-only shear and bending for the section forward of a station. All coefficients and geometry are illustrative, not measured data or CFD.
+
+Tests are in `tests/aero-wind.test.mjs`:
+- a tail-first booster falls from 70 km to terminal velocity, with max-q near 11 km because there is no entry burn;
+- grid-fin cross-range has the expected sign and disappears with zero deflection;
+- the stack's crosswind stability follows CoP versus CoM;
+- wind is seeded, independent of other streams, and has a jet peak.
+
 ## Immediate priorities
 1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
 2. Improve cloud stability and volumetric self-shadow/detail while preventing layered edges, flicker, hard ray bounds and depth leaks. Check moving cameras as well as still frames.
