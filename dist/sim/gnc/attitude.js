@@ -17,11 +17,11 @@
      model: dF/d(delta) = qbar * area * CN * eff(mach) * axialFlow * normalize(hingeAxis x +y).
    - RCS thrusters (duty 0..1) take whatever torque the engines and fins cannot provide: roll on a single
      engine (MVac), everything when the engines are off.
-   saturated is true when the delivered torque misses the demand by more than the tolerance. */
+   saturated is true when any axis of the delivered torque misses the demand by more than the tolerance. */
 import {add,sub,scale,cross,dot,length,normalize,qmul,qconj,mat3} from '../vec.js';
 
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-const DEFAULT_GAINS=Object.freeze({wn:.6,zeta:.8,ki:.08,maxRate:5*Math.PI/180,integralLimit:.05,integralZone:.15});
+const DEFAULT_GAINS=Object.freeze({wn:.6,zeta:.8,ki:.2,maxRate:5*Math.PI/180,integralLimit:.2,integralZone:.035});
 
 export function createAttitude(gains={}){
   const g={...DEFAULT_GAINS,...gains};
@@ -49,7 +49,7 @@ export function attitudeStep(ctrl,{q,w,qTarget,dt,inertia,saturated}){
   if(!frozen&&angle<g.integralZone&&dt>0){
     ctrl.integral=ctrl.integral.map((v,i)=>clamp(v+e[i]*dt,-g.integralLimit,g.integralLimit));
   }
-  const alpha=wDes.map((x,i)=>kr*(x-w[i])+g.ki*g.wn*ctrl.integral[i]);
+  const alpha=wDes.map((x,i)=>kr*(x-w[i])+g.ki*g.wn*g.wn*ctrl.integral[i]);
   const iw=mat3(inertia,w);
   ctrl.error=e;ctrl.angle=angle;ctrl.rateCommand=wDes;
   return add(mat3(inertia,alpha),cross(w,iw));
@@ -158,6 +158,6 @@ export function allocate(torque,{engines=[],specs=[],centerOfMass=[0,0,0],fins=n
     }
   }
   out.torque=achieved;out.residual=sub(torque,achieved);
-  out.saturated=length(out.residual)>Math.max(tolerance*length(torque),absTolerance);
+  out.saturated=out.residual.some((x,i)=>Math.abs(x)>Math.max(tolerance*Math.abs(torque[i]),absTolerance));
   return out;
 }
