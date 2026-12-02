@@ -106,3 +106,9 @@ function originFrame(f,o){f.origin=o;f.mode=o.mode;f.blend=o.blend;f.distance=o.
 export function renderFrame(s){const v=s?.sim?s.view:null;return v&&s.viewCache?s.viewCache.frame:IDENTITY_FRAME;}
 /* Choose the body the floating origin follows (a FlightView body id; render-only, never touches sim state). */
 export function setRenderFocus(s,id){if(s)s.focus=id??'vehicle';return s;}
+/* Deterministic re-simulation for the analysis seek: makeRng() must return the rng exactly as it stood when the
+   original flight was created (same seed, same draws). Loading and flight both advance in fixed `step`s, as the
+   app's SimClock does, so the replay reaches mission time t with the same state. A triggered failure is not replayed. */
+export function replayFlight(makeRng,weather,vehicle,t,{step=1/120,progress=null}={}){const f=createFlight(makeRng(),weather,vehicle);let n=0;
+ while(f.phase==='loading'&&!f.ended&&n<2e6){advanceFlight(f,step);n++;}
+ while(!f.ended&&f.time<t-1e-9){advanceFlight(f,step);if(progress&&++n%600===0)progress(Math.min(1,f.time/Math.max(t,1e-6)));}return f;}

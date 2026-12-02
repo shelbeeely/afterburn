@@ -121,7 +121,7 @@ const within=(t,e,len)=>e!==undefined&&t>=e&&t<e+len;
 // The shot the rules want right now, before minimum-duration holds: {shot, target (body id)}.
 export function desiredShot(view){
  const t=view.time,e=viewEvents(view),bodies=view.bodies,role=r=>bodies.find(b=>b&&b.role===r);
- const stack=role('stack'),booster=role('booster'),upper=role('upper'),fairing=role('fairing-a')??role('fairing-b'),payload=role('payload');
+ const stack=role('stack'),booster=role('booster'),upper=role('upper'),fairing=role('fairing-a')??role('fairing-b')??role('fairing'),/* mission-sim names both halves role 'fairing' */payload=role('payload');
  const pick=(shot,b)=>({shot,target:b?.id??null}),W=SHOT_WINDOWS;
  if(view.phase==='loading'||view.phase==='countdown'||view.phase==='prelaunch'||view.tMinus>0)return pick('padOverview',stack??booster??bodies[0]);
  if(!(booster&&upper)){
@@ -165,7 +165,7 @@ export function shotFor(input,previous=null){
 
 /* Illustrative sizes per body role when a FlightView arrives without a `targets` map. */
 export const ROLE_SIZE={stack:{height:70,radius:1.83},booster:{height:47.7,radius:1.83},upper:{height:14,radius:1.83},
- 'fairing-a':{height:13.1,radius:2.6},'fairing-b':{height:13.1,radius:2.6},payload:{height:5,radius:1.8},debris:{height:3,radius:1}};
+ 'fairing-a':{height:13.1,radius:2.6},'fairing-b':{height:13.1,radius:2.6},fairing:{height:13.1,radius:2.6},payload:{height:5,radius:1.8},debris:{height:3,radius:1}};
 const toVector=x=>x?.isVector3?x.clone():new THREE.Vector3().fromArray(x??[0,0,0]);
 /* Camera targets (id -> {position, direction, height, radius}) from FlightView bodies: direction is the body +y axis. */
 export function targetsFromView(view){
