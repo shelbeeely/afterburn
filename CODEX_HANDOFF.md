@@ -122,12 +122,12 @@ Guidance adaptations:
 - Stage 1 steers on a reference velocity integrated from thrust, gravity and axial drag only, projected into the launch plane. Winds still load the vehicle and its attitude but do not steer the pitch kick or the gravity turn. Steering on the air-relative velocity made the trajectory depend strongly on the seeded winds and could lose the vehicle.
 - A slow pointing-trim integral (10 s) removes the attitude loop's lag on the turning guidance direction.
 - Stage-2 cutoff is advanced by the MVac tail-off impulse, which is thrust times the chamber lag.
-- `ASCENT_TUNING` uses a 3° kick at 60 m/s. With 2° the stage-1 climb stayed steep and stage 2 lofted about 70 km above insertion; 3° raised the minimum 10 t residual in the sweep below from ~0.6 t to ~1.6 t.
+- `ASCENT_TUNING` uses a 3° kick at 60 m/s. With 2° the stage-1 climb stayed steep and stage 2 lofted about 70 km above insertion; 3° raised the minimum 10 t residual in the sweep below from ~0.6 t to ~2.8 t.
 - Max-Q detection ignores q-bar below 20 kPa, so gusts no longer trigger false peaks.
 
 Payload:
 - The mission payload is the fleet's Falcon 9 payload, 10 t (`MISSION_PAYLOAD`). The sim flies its own illustrative Merlin/MVac performance table (`vehicle-f9.js`); the nozzle model (MVac stand-in about 317 s vacuum Isp) still drives exhaust visuals only. With sim thrust coupled to the nozzle model, 10 t missed orbit for some seeds in 23 m/s wind (`tests/integration-flight.test.mjs` causal check, seed 4).
-- With 10 t, seeds 1-12 at 23 m/s surface wind all reach their LEO target, with about 1.6-9.0 t of upper-stage propellant left (lowest on the 51.6° targets).
+- With 10 t, seeds 1-12 at 23 m/s surface wind all reach their LEO target, with about 2.8-9.0 t of upper-stage propellant left (lowest on the 51.6° targets).
 - `flight.js` `lumpedEngine` reports the nozzle-model mass flow (launch steam scales with it) and the sim thrust.
 
 Facade (`dist/flight.js`):

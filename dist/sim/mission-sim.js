@@ -43,7 +43,7 @@ export const TERMINAL_COUNT=3;
 export const MISSION_PAYLOAD=FLEET.find(v=>v.id==='falcon9').payload;
 /* Ascent guidance tuning for this vehicle model (illustrative): a pitch kick slightly gentler than the ascent.js
    default, started later. With the simulation engine performance a 2 deg kick left stage 1 steep and stage 2 lofted
-   ~70 km above insertion; 3 deg raised the minimum 10 t residual over seeds 1-12 at 23 m/s from ~0.6 t to ~1.6 t. */
+   ~70 km above insertion; 3 deg raised the minimum 10 t residual over seeds 1-12 at 23 m/s from ~0.6 t to ~2.8 t. */
 export const ASCENT_TUNING=Object.freeze({kickAngle:3*Math.PI/180,kickSpeed:60});
 /* Cold-gas attitude hold: RCS torque is a few hundred N m, so the rate demand must stay small enough to brake. */
 export const RCS_GAINS=Object.freeze({wn:.3,zeta:.9,maxRate:.4*Math.PI/180});
