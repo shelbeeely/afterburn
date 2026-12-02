@@ -200,7 +200,7 @@ App (`dist/app.js`):
 
 Validation:
 - `tests/integration-render.test.mjs` covers the origin, body posing, per-engine exhausts with a failed engine, the director leaving the view unchanged, HUD and audio feeds, and the deterministic seek.
-- `validate:cinema` renders through the floating origin. For Falcon 9 after 20 s it uses a pad-frame chase camera that frames every body within 10 km of the upper stage.
+- `validate:cinema` renders through the floating origin. For Falcon 9 after 20 s it uses a pad-frame chase camera that frames every body within 1.5 km of the upper stage.
 - Lavapipe timings say nothing about Pixel 10 cost: three parts instances, per-body impostors and the bare index buffers are unprofiled on the device.
 
 ## Immediate priorities
