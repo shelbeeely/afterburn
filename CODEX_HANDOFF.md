@@ -159,8 +159,49 @@ Not done yet:
 - powered booster recovery (pass 3);
 - the faults module and `failure-sim` integration (pass 4);
 - GTO targets;
-- renderers reading `s.view`;
-- grid fins and legs on the booster.
+- grid fin and leg deployment (the sim has no fin/leg state yet, so the parts stay stowed).
+
+### Integration pass 2: renderers read the FlightView
+Facade (`dist/flight.js`, renderers still never import `dist/sim/`):
+- `renderFrame(flight)` returns the floating-origin frame: `offset`/`quaternion` for the static world root (identity while the focus body is within 5 km of the pad, so the static world and plates are unchanged there), `lift` (the legacy +5 m render height, in local axes; bodies are drawn at view position + lift), `padToLocal`/`localToPad` (double precision through ECEF), `rotatePadToLocal`/`rotateLocalToPad`, `padAltitude` (geodetic) and `staticDistance`. Legacy vehicles, the loading phase and failed flights get the identity frame.
+- `setRenderFocus(flight, id)` picks the body the origin follows (render-only). app.js sets it to the camera director's target.
+- `replayFlight(makeRng, weather, vehicle, t, {step, progress, hook})` re-creates a flight from the same rng state and advances it in fixed steps to mission time t. This is the analysis seek. No snapshots are used and a triggered failure is not replayed.
+
+Frames:
+- The app's `camera` and the camera rig stay in the legacy pad frame. So do plates, the volume composite (clouds, steam, pad smoke, ocean), particles and failure volumes.
+- The mesh scene is in the render-local frame. app.js derives `renderCamera` from `camera` every frame (`syncRenderCamera`).
+- `WebGPUAtmosphere.render(scene, camera, now, t0, {worldCamera})` draws meshes and exhausts with `camera` and everything world-anchored with `worldCamera`. The two cameras share one view space, so the depth reconstruction matches.
+- Terrain, the satellite drape and pad materials sample `positionPad` (`dist/world-frame.js`, the inverse of the static root's world matrix), so their noise and UVs do not swim when the root moves.
+- The globe's surface mapping uses `positionLocal`.
+- Beyond 250 km the flat ground is hidden; the globe stays.
+- The static root (`worldRoot`) holds the terrain, pad, tower, plates, globe, ice flakes and the pad glow.
+
+Vehicles (`dist/vehicles.js`, Falcon 9 once the asset is loaded and a view exists):
+- Each FlightView body gets its own node, posed from the view: `vehicle` (stack, later the upper stage), `stage0` (the booster), `fairing-a`, `fairing-b` and `payload`. All bodies share the stack body frame, so the asset stage groups keep their 0 / 45.5 m offsets inside their body node.
+- The booster keeps being drawn, and keeps moving, while the camera follows the upper stage.
+- At fairing separation `Falcon9Model.setFairingAttached(false)` switches stage 1 to a "bare" index buffer (triangles below the 11.39 m fairing cut, attributes shared) and the halves are drawn from `falcon9-parts.js` on their own bodies. The payload stand-in rides the upper stage until payload separation.
+- Hero parts use three `createFalcon9Parts` instances so separated bodies choose their own LOD: booster (Merlins, legs and grid fins), upper (MVac) and free (fairing halves, payload).
+- Booster parts are raised `BOOSTER_PARTS_Y` = 4 m, not 2 m. That puts the part Merlin exits (body y -2) at the hull/plume nozzle exit (asset y 2). Upper parts already coincide with the asset (MVac exit 42.7, fairing base 57.3).
+- The asset's own nozzle batches (material 3) are hidden while parts are attached. The asset interstage is kept and the parts interstage is dropped.
+- Parts are posed through `pose(viewBody)`: engine gimbals now; legs and fins stay stowed until the sim has their state.
+- The landing-leg feet are therefore 4 m above the sim contact geometry. Revisit this when landing is wired.
+- LOD uses `lod.js`, one selector per body. Asset LODs and parts LODs follow the same rank, and each body has its own impostor sprite.
+- Hull maps (`hull-state.js`) are bound per stage and updated from the bodies' engines with sim dt. The booster map is forked at separation.
+- Exhausts read per-body EngineViews. The booster plume reads the booster (or stack) body; the upper-stage plume reads the stack/upper body. A failed engine packs a zero weight.
+- On failure the view path stops: nodes are hidden, the stage groups return to the legacy root and the parts are hidden. Fracture preparation excludes the parts and the hidden nozzles.
+
+App (`dist/app.js`):
+- The director gets pad-frame per-body targets built from the view (`viewTargets`; base heights 45.5 / 57.3 / 56 m for upper / fairing / payload). `camera-rig.js` accepts the mission-sim role `fairing`.
+- The HUD gets `flight.view ?? flight`.
+- Audio gets `update(view, {position: renderCamera, onboard: director target for onboard shots, altitude, temperatureK})`.
+- Effects (particles, pad smoke, clouds, frost, failure effects, exhaust clock) advance by the simulated time of the frame (`steps * SIM_STEP`). A paused SimClock freezes them, a single step advances them one tick, and the time scale scales them.
+- Analysis (`?analysis=1`, `A`, long-press on the HUD) is wired with the SimClock, the flight Recorder and `resimulate`. A seek rebuilds the launch-steam history by time during the replay. If the flight had failed, it also reconfigures the vehicle and resets the failure effects.
+- Not wired: `dist/streaming.js` (follow-up: the static world is still one resident set) and `dist/droneship.js` (recovery is pass 3).
+
+Validation:
+- `tests/integration-render.test.mjs` covers the origin, body posing, per-engine exhausts with a failed engine, the director leaving the view unchanged, HUD and audio feeds, and the deterministic seek.
+- `validate:cinema` renders through the floating origin. For Falcon 9 after 20 s it uses a pad-frame chase camera that frames every body within 10 km of the upper stage.
+- Lavapipe timings say nothing about Pixel 10 cost: three parts instances, per-body impostors and the bare index buffers are unprofiled on the device.
 
 ## Immediate priorities
 1. Profile the actual Pixel 10 with repeatable seeded launches, recording frame percentiles, resolution and each GPU pass. Target 33.3 ms frame intervals; separate sustained behavior from short bursts and thermal throttling.
