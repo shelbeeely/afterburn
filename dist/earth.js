@@ -5,7 +5,7 @@
 // bump/roughness/cloud map, and a thin additive atmosphere at the limb. Below ~12 km the flat local
 // terrain is used instead (scene-world.js switches between them by camera altitude).
 import * as THREE from './vendor/three.webgpu.js';
-import {texture,positionWorld,normalize,vec2,vec3,float,asin,atan,clamp,mix,smoothstep,dot,pow,cameraPosition,max,uniform} from './vendor/three.tsl.js';
+import {texture,positionWorld,normalize,vec2,vec3,float,asin,atan,clamp,mix,smoothstep,dot,pow,cameraPosition,max,uniform,positionLocal,modelWorldMatrix,vec4} from './vendor/three.tsl.js';
 export const EARTH_RADIUS=6371000;
 const D2R=Math.PI/180;
 
@@ -20,7 +20,7 @@ export function createEarth(scene,{site=[-80.6041,28.6083],satellite=null,base=n
  const centre=new THREE.Vector3(0,-EARTH_RADIUS-30,0); /* 30 m below the local ground plane: no fighting at the seam */
  const blank=v=>{const t=new THREE.DataTexture(new Uint8Array(v),1,1);t.needsUpdate=true;return t;};
  const [lon0,lat0]=site,sl=Math.sin(lon0*D2R),cl=Math.cos(lon0*D2R),sp=Math.sin(lat0*D2R),cp=Math.cos(lat0*D2R);
- const d=normalize(positionWorld.sub(vec3(centre.x,centre.y,centre.z)));
+ /* Directions from the globe centre in the mesh frame (pad axes), so the mapping holds when the static world root is moved by the floating origin. */const d=normalize(positionLocal),centreWorld=modelWorldMatrix.mul(vec4(0,0,0,1)).xyz;
  const e=d.x,n=d.z.negate(),u=d.y;
  const X=e.mul(-sl).sub(n.mul(sp*cl)).add(u.mul(cp*cl)),Y=e.mul(cl).sub(n.mul(sp*sl)).add(u.mul(cp*sl)),Z=n.mul(cp).add(u.mul(sp));
  const uv=vec2(atan(Y,X).div(2*Math.PI).add(.5),asin(clamp(Z,-1,1)).div(Math.PI).add(.5));
@@ -35,7 +35,7 @@ export function createEarth(scene,{site=[-80.6041,28.6083],satellite=null,base=n
  // Atmosphere: additive rim on a slightly larger shell, bright toward the sun side of the limb.
  const sunDir=uniform(new THREE.Vector3(0,1,0));
  const shell=new THREE.MeshBasicNodeMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.FrontSide});
- const view=normalize(positionWorld.sub(cameraPosition)),normal=normalize(positionWorld.sub(vec3(centre.x,centre.y,centre.z)));
+ const view=normalize(positionWorld.sub(cameraPosition)),normal=normalize(positionWorld.sub(centreWorld));
  const rim=pow(float(1).sub(clamp(dot(view.negate(),normal),0,1)),float(4)),lit=clamp(dot(normal,sunDir).mul(.8).add(.35),0,1);
  shell.colorNode=vec3(.32,.55,1).mul(rim).mul(lit).mul(1.6);shell.fog=false;
  const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(EARTH_RADIUS+60000,192,96),shell);atmosphere.position.copy(centre);atmosphere.frustumCulled=false;atmosphere.visible=false;atmosphere.name='earth-atmosphere';atmosphere.renderOrder=2;scene.add(atmosphere);

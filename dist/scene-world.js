@@ -1,3 +1,4 @@
+import {positionPad} from './world-frame.js';
 import * as THREE from './vendor/three.webgpu.js';
 import {positionWorld,mix,color,mx_fractal_noise_float,mx_noise_float,mx_worley_noise_float,bumpMap,cameraPosition,smoothstep,clamp,float,vec3,uniform,texture3D,exp,max,normalize} from './vendor/three.tsl.js';
 import {launchPad} from './launch-pad.js';
@@ -21,7 +22,7 @@ for(let i=0;i<a.count;i++){const x=a.getX(i),z=a.getZ(i);a.setY(i,surface(x,z));
    clumps (~3 m, cellular noise) with dark gaps where shrubs shade each other; fine grain faded with
    distance so it does not shimmer. Colours are authored approximations, not a photo scan. */
 const terrainMaterial=new THREE.MeshStandardNodeMaterial({roughness:.95});terrainMaterial.name="terrain";
-{const P=positionWorld.mul(vec3(1,0,1));
+{const P=positionPad.mul(vec3(1,0,1));
  const macro=mx_fractal_noise_float(P.mul(.0035),4),meso=mx_fractal_noise_float(P.mul(.03),3),fine=mx_fractal_noise_float(P.mul(.22),2);
  const clump=mx_worley_noise_float(P.mul(.38)),far=clamp(positionWorld.distance(cameraPosition).div(420),0,1),near=float(1).sub(far);
  const scrub=smoothstep(-.4,.08,macro.add(meso.mul(.45))),sand=smoothstep(.32,.62,macro.mul(-.9).add(meso.mul(.55)).add(fine.mul(.15))),damp=smoothstep(.25,.55,meso.mul(-1).add(macro.mul(.3)));
@@ -86,7 +87,7 @@ const practicalLights=[-35,25].map(x=>{const l=new THREE.PointLight(0xffd1a0,0,1
    horizontally and wraps. */
 const cloudBase=uniform(900);
 function setCloudShadow(field,sunDirection){
- const sun=uniform(sunDirection),p=positionWorld,s=normalize(sun),rise=max(s.y,float(.08));
+ const sun=uniform(sunDirection),p=positionPad,s=normalize(sun),rise=max(s.y,float(.08));
  const at=h=>{const q=p.add(s.mul(h.sub(p.y).div(rise)));return texture3D(field,vec3(q.x.div(16000).add(.5),h.div(4500),q.z.div(16000).add(.5))).r;};
  const optical=at(cloudBase.add(250)).add(at(cloudBase.add(900))).mul(3.2);
  const shadow=exp(optical.negate()).mul(.78).add(.22);
@@ -108,7 +109,7 @@ function setPlateMode(on){
 }
 /* Above ~12 km the planet replaces the flat local ground (dist/earth.js). */
 let globeOn=false;
-function setCameraAltitude(y,sunDirection){const on=earth.update(y,sunDirection);if(on!==globeOn){globeOn=on;for(const o of flatGround)o.visible=!on;}return on;}
+/* farAway: the floating origin has moved the static world far from the camera (app.js culls it); the globe stays. */let farAway=false;function setCameraAltitude(y,sunDirection,far=false){const on=earth.update(y,sunDirection);if(on!==globeOn||far!==farAway){globeOn=on;farAway=far;for(const o of flatGround)o.visible=!on&&!far;}return on;}
 return {practicalLights,setCloudShadow,cloudBase,ready,setPlateMode,setCameraAltitude,earth};
 }
 export function skyEnvironment(weather){const w=128,h=64,data=new Uint16Array(w*h*4),top=new THREE.Color(weather.top),horizon=new THREE.Color(weather.horizon),sun=new THREE.Color(weather.sun),sd=new THREE.Vector3().fromArray(weather.sunDir).normalize();for(let y=0;y<h;y++)for(let x=0;x<w;x++){const phi=x/w*Math.PI*2,theta=(1-y/h)*Math.PI,dy=Math.cos(theta),dir=new THREE.Vector3(Math.sin(theta)*Math.cos(phi),dy,Math.sin(theta)*Math.sin(phi));const c=dy<0?new THREE.Color(.025,.035,.02):horizon.clone().lerp(top,Math.pow(dy,.3));const highlight=Math.pow(Math.max(0,dir.dot(sd)),2000)*8;c.r+=sun.r*highlight;c.g+=sun.g*highlight;c.b+=sun.b*highlight;const i=(y*w+x)*4;data[i]=THREE.DataUtils.toHalfFloat(c.r);data[i+1]=THREE.DataUtils.toHalfFloat(c.g);data[i+2]=THREE.DataUtils.toHalfFloat(c.b);data[i+3]=THREE.DataUtils.toHalfFloat(1);}const texture=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;return texture;}

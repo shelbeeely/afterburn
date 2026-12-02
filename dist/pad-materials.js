@@ -2,10 +2,11 @@
 // World-space noise (no UVs needed), so the same material reads correctly on beams, slabs and tanks.
 // Painted metal, bare metal, rubber and concrete respond differently to light mainly through
 // roughness and metalness variation; colours are authored approximations, not measured paint data.
+import {positionPad} from './world-frame.js';
 import * as THREE from './vendor/three.webgpu.js';
 import {positionWorld,mix,color,float,vec3,mx_fractal_noise_float,mx_noise_float,smoothstep,fract,max,abs,bumpMap,clamp,length} from './vendor/three.tsl.js';
 
-const P=positionWorld;
+const P=positionPad;
 const n3=(scale,octaves=3)=>mx_fractal_noise_float(P.mul(scale),octaves);
 
 // Poured concrete: 6 m slab joints on horizontal faces, weathering stains, exhaust soot that

@@ -2,6 +2,7 @@
 // fetch-satellite.py), a near tile (10 km at 10 m) and a far tile (41 km at 40 m) centred on the pad,
 // north up (world +x = east, +z = south). Alpha marks water (NDWI). The terrain material blends these
 // over its procedural colour; small CPU-side water masks keep shrubs out of lagoons and the ocean.
+import {positionPad} from './world-frame.js';
 import * as THREE from './vendor/three.webgpu.js';
 import {texture,positionWorld,vec2,float,clamp,smoothstep,max,abs,uniform,mix} from './vendor/three.tsl.js';
 import {fetchGzipAsset} from './gzip-asset.js';
@@ -24,7 +25,7 @@ export function satelliteTerrain({decode=null,base=new URL('./assets/satellite/'
  const blank=()=>{const t=new THREE.DataTexture(new Uint8Array([0,0,0,0]),1,1);t.needsUpdate=true;return t;};
  const nodes={},sample={},weight={};
  for(const [name,extent] of Object.entries(SATELLITE_TILES)){
-  const uv=vec2(positionWorld.x.div(extent).add(.5),float(.5).sub(positionWorld.z.div(extent)));
+  const uv=vec2(positionPad.x.div(extent).add(.5),float(.5).sub(positionPad.z.div(extent)));
   nodes[name]=texture(blank(),uv);sample[name]=nodes[name];
   /* fade over the outer fifth of the tile so the change in resolution to the next layer is gradual */
   const edge=max(abs(uv.x.sub(.5)),abs(uv.y.sub(.5)));weight[name]=float(1).sub(smoothstep(.38,.5,edge));
