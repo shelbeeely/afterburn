@@ -6,7 +6,8 @@ import {recordLegacy} from './sim/legacy-bridge.js';
 import {createMissionSim,startMissionSim,stepMissionSim,latchMissionSim,padPose,entity,MISSION_PAYLOAD} from './sim/mission-sim.js';
 import {nozzleAt} from './sim/propulsion.js';
 import {buildFlightView} from './sim/view.js';
-import {createRenderOrigin,updateOrigin} from './sim/render-origin.js';
+import {createRenderOrigin,updateOrigin,toLocalDouble,staticWorldOffset,staticWorldQuaternion,staticWorldDistance} from './sim/render-origin.js';
+import {PAD_FRAME,ecefToGeodetic} from './sim/geo.js';
 import {rngStreams} from './scenarios.js';
 // SI units throughout. Fictional vehicle; environmental / thermal calculations are not SpaceX data.
 const G=9.80665,R=287.05287;
@@ -71,6 +72,37 @@ s.phase=s.scrubbed?'complete':sim.legacyPhase;
 for(;s.simEvents<sim.events.length;s.simEvents++){const e=sim.events[s.simEvents];if(e.tMinus!==undefined&&!COUNTDOWN_EVENTS.has(e.type))continue;const ev={...e,time:e.time};delete ev.tMinus;delete ev.simTime;delete ev.realTime;s.events.push(ev);
 if(e.type==='booster-cutoff')s.cutoffTime=e.time;else if(e.type==='separation')s.separationTime=e.time;else if(e.type==='upper-ignition'){s.upperIgnitionTime=e.time;s.stageClock=e.time;}else if(e.type==='upper-cutoff')s.upperCutoffTime=e.time;else if(e.type==='complete'){s.ended=true;s.phase='complete';}}
 for(let i=s.telemetry.events.length;i<s.events.length;i++)s.telemetry.event(s.events[i]);}
-function missionView(s){const sim=s.sim;/* The sim stops at a failure (the legacy failure model takes over), so it has no current view then. */if(!sim.started||s.failure)return null;if(s.viewCache&&s.viewCache.step===sim.steps)return s.viewCache.view;const c=s.viewCache??(s.viewCache={step:-1,view:null,origin:createRenderOrigin(),bodies:[]});
-updateOrigin(c.origin,{focusEcef:entity(sim,'vehicle').sense.ecef??null});c.bodies.length=0;for(const e of sim.entities)c.bodies.push({body:e.body,role:e.role,engines:e.engineStates,engineSpecs:e.engineSpecs,tanks:e.tankStates,tankSpecs:e.tankSpecs});
-c.view=buildFlightView({world:sim.world,phase:sim.phase,bodies:c.bodies,origin:c.origin,focus:'vehicle',events:sim.events,surfaceK:sim.temperature,wind:sim.wind.windAt},c.view);c.step=sim.steps;return c.view;}
+function missionView(s){const sim=s.sim;/* The sim stops at a failure (the legacy failure model takes over), so it has no current view then. */if(!sim.started||s.failure)return null;const focusId=entity(sim,s.focus)?s.focus:'vehicle';if(s.viewCache&&s.viewCache.step===sim.steps&&s.viewCache.focus===focusId)return s.viewCache.view;const c=s.viewCache??(s.viewCache={step:-1,focus:null,view:null,origin:createRenderOrigin(),bodies:[],frame:createFrame()});c.focus=focusId;
+updateOrigin(c.origin,{focusEcef:entity(sim,focusId).sense.ecef??null});originFrame(c.frame,c.origin);c.bodies.length=0;for(const e of sim.entities)c.bodies.push({body:e.body,role:e.role,engines:e.engineStates,engineSpecs:e.engineSpecs,tanks:e.tankStates,tankSpecs:e.tankSpecs});
+c.view=buildFlightView({world:sim.world,phase:sim.phase,bodies:c.bodies,origin:c.origin,focus:focusId,events:sim.events,surfaceK:sim.temperature,wind:sim.wind.windAt},c.view);c.step=sim.steps;return c.view;}
+
+/* Render frame (floating origin) for renderers, which must not import dist/sim. The scene graph works in
+   render-local float32 metres around the origin; the app's camera rig, the volume composite, particles and
+   failure effects keep working in the legacy pad frame (+x east, +y up, +z south, doubles in JS).
+   - offset/quaternion place the static world root (pad frame -> local, staticWorldOffset/Quaternion); both
+     are identity while the focus body is within PAD_RADIUS (5 km) of the pad, so the static world and plates
+     are unchanged there.
+   - lift is the legacy render convention (sim pad frame 5 m below the render pad frame: `activePosition()+5`)
+     in local axes: a body is drawn at view position + lift, and padToLocal maps p -> L(p - lift) + lift.
+   - padToLocal/localToPad convert points (double precision through ECEF); padAltitude is the geodetic
+     altitude of a pad-frame point; rotatePadToLocal/rotateLocalToPad convert directions.
+   Non-Falcon flights and failed flights (no view) get the identity frame. */
+const PAD_LIFT=5;
+function createFrame(){return {mode:'pad',blend:0,distance:0,staticDistance:0,offset:new Float32Array(3),quaternion:new Float32Array([0,0,0,1]),lift:new Float32Array([0,PAD_LIFT,0]),origin:null,identity:true,
+ padToLocal(p,out=[0,0,0]){if(this.identity){out[0]=p[0];out[1]=p[1];out[2]=p[2];return out;}toLocalDouble(this.origin,padToEcef(p),out);out[0]+=this.lift[0];out[1]+=this.lift[1];out[2]+=this.lift[2];return out;},
+ localToPad(l,out=[0,0,0]){if(this.identity){out[0]=l[0];out[1]=l[1];out[2]=l[2];return out;}const o=this.origin,m=o.matrix,L=this.lift;l=[l[0]-L[0],l[1]-L[1],l[2]-L[2]];const e=[o.ecef[0]+m[0]*l[0]+m[3]*l[1]+m[6]*l[2],o.ecef[1]+m[1]*l[0]+m[4]*l[1]+m[7]*l[2],o.ecef[2]+m[2]*l[0]+m[5]*l[1]+m[8]*l[2]];return ecefToPad(e,out);},
+ rotatePadToLocal(v,out=[0,0,0]){return rotateQ(this.quaternion,v,out,1);},
+ rotateLocalToPad(v,out=[0,0,0]){return rotateQ(this.quaternion,v,out,-1);},
+ padAltitude(p){if(this.identity&&Math.abs(p[0])+Math.abs(p[2])<2e4)return p[1];return ecefToGeodetic(padToEcef(p)).height;}};}
+const IDENTITY_FRAME=createFrame();
+function padToEcef(p){const f=PAD_FRAME,o=f.origin,y=p[1]-PAD_LIFT;return [o[0]+f.east[0]*p[0]+f.up[0]*y-f.north[0]*p[2],o[1]+f.east[1]*p[0]+f.up[1]*y-f.north[1]*p[2],o[2]+f.east[2]*p[0]+f.up[2]*y-f.north[2]*p[2]];}
+function ecefToPad(e,out){const f=PAD_FRAME,o=f.origin,d=[e[0]-o[0],e[1]-o[1],e[2]-o[2]],dot=a=>a[0]*d[0]+a[1]*d[1]+a[2]*d[2];out[0]=dot(f.east);out[1]=dot(f.up)+PAD_LIFT;out[2]=-dot(f.north);return out;}
+function rotateQ(q,v,out,sign){const x=q[0]*sign,y=q[1]*sign,z=q[2]*sign,w=q[3],tx=2*(y*v[2]-z*v[1]),ty=2*(z*v[0]-x*v[2]),tz=2*(x*v[1]-y*v[0]);out[0]=v[0]+w*tx+(y*tz-z*ty);out[1]=v[1]+w*ty+(z*tx-x*tz);out[2]=v[2]+w*tz+(x*ty-y*tx);return out;}
+function originFrame(f,o){f.origin=o;f.mode=o.mode;f.blend=o.blend;f.distance=o.distance;f.identity=o.blend<=0;staticWorldQuaternion(o,f.quaternion);rotateQ(f.quaternion,[0,PAD_LIFT,0],f.lift,1);
+ /* static root: local = Q*(p - lift) + offset + Q*lift = Q*p + offset; zero in pad mode */
+ if(f.identity){f.offset[0]=f.offset[1]=f.offset[2]=0;f.staticDistance=0;f.quaternion[0]=f.quaternion[1]=f.quaternion[2]=0;f.quaternion[3]=1;f.lift[0]=0;f.lift[1]=PAD_LIFT;f.lift[2]=0;}
+ else{staticWorldOffset(o,f.offset);f.staticDistance=staticWorldDistance(o);}return f;}
+/* The current render frame of a flight (identity before the sim starts, after a failure and for legacy vehicles). */
+export function renderFrame(s){const v=s?.sim?s.view:null;return v&&s.viewCache?s.viewCache.frame:IDENTITY_FRAME;}
+/* Choose the body the floating origin follows (a FlightView body id; render-only, never touches sim state). */
+export function setRenderFocus(s,id){if(s)s.focus=id??'vehicle';return s;}
