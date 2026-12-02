@@ -21,6 +21,14 @@ import {ENGINE,VACUUM_ENGINE} from '../engine.js';
 export const M1D_PROFILE=Object.freeze({...ENGINE,count:1,clusterRadius:0});
 export const MVAC_PROFILE=Object.freeze({...VACUUM_ENGINE,count:1,clusterRadius:0});
 
+/* Simulation-only engine performance (ILLUSTRATIVE rounded public approximations, not measured data): thrust and
+   mass flow in the 6-DOF sim come from these (propulsion.js enginePerformance), while the nozzle model above still
+   drives exhaust visuals. Thrust is linear in ambient pressure between sea level and vacuum at fixed mass flow, so
+   one Isp fixes the other: M1D 845 kN SL / 932 kN vac, 311 s vac -> ~282 s SL. MVac 981 kN, 348 s vac (its sea-level
+   figure is notional: the engine never runs there). */
+export const M1D_PERFORMANCE=Object.freeze({seaLevelThrust:845e3,vacuumThrust:932e3,vacuumIsp:311,seaLevelIsp:282});
+export const MVAC_PERFORMANCE=Object.freeze({seaLevelThrust:120e3,vacuumThrust:981e3,vacuumIsp:348});
+
 export const F9_GEOMETRY=Object.freeze({height:70,diameter:3.66,radius:1.83,stageOffset:45.5,fairingDiameter:5.2,tankRadius:1.8});
 const MIXTURE_RATIO=2.36;            /* LOX:RP-1 by mass */
 const LOX_DENSITY=1200,RP1_DENSITY=830; /* densified propellants, kg/m^3 */
@@ -53,12 +61,12 @@ export function createFalcon9(options={}){
   ];
 
   /* Engines: 8 outer Merlins on a 1.2 m ring plus the centre one, gimbal points on the y = 0 plane. */
-  const merlin=(id,angle,r,ringName)=>({id,group:'booster',kind:'M1D',position:r?ring(r,angle,0):[0,0,0],profile:M1D_PROFILE,
+  const merlin=(id,angle,r,ringName)=>({id,group:'booster',kind:'M1D',position:r?ring(r,angle,0):[0,0,0],profile:M1D_PROFILE,performance:M1D_PERFORMANCE,
     gimbalRange:5*DEG,gimbalRate:20*DEG,gimbalLag:.05,throttleMin:.4,throttleMax:1,startTime:2.6,
     tanks:{fuel:'booster-rp1',oxidizer:'booster-lox'},mixtureRatio:MIXTURE_RATIO,ring:ringName});
   const engines=[merlin('m1d-center',0,0,'center')];
   for(let k=0;k<8;k++)engines.push(merlin(`m1d-${k+1}`,k*45*DEG,1.2,'outer'));
-  engines.push({id:'mvac',group:'upper',kind:'MVac',position:[0,S+.5,0],profile:MVAC_PROFILE,
+  engines.push({id:'mvac',group:'upper',kind:'MVac',position:[0,S+.5,0],profile:MVAC_PROFILE,performance:MVAC_PERFORMANCE,
     gimbalRange:5*DEG,gimbalRate:15*DEG,gimbalLag:.06,throttleMin:.39,throttleMax:1,startTime:2.6,
     tanks:{fuel:'upper-rp1',oxidizer:'upper-lox'},mixtureRatio:MIXTURE_RATIO,ring:'center'});
 

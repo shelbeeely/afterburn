@@ -14,7 +14,7 @@ import {createBody,setMassProperties} from './rigid-body.js';
 import {createFalcon9} from './vehicle-f9.js';
 import {combine,primitiveInertia} from './mass.js';
 import {createTankStates,stepTanks} from './tanks.js';
-import {createEngineStates,commandEngines,stepEngines,nozzleAt,PROPULSION_DEFAULTS} from './propulsion.js';
+import {createEngineStates,commandEngines,stepEngines,enginePerformance,PROPULSION_DEFAULTS} from './propulsion.js';
 import {aeroLoads,momentAbout} from './aero.js';
 import {createWind} from './wind.js';
 import {createAttitude,attitudeStep,allocate} from './gnc/attitude.js';
@@ -29,6 +29,7 @@ import {add,sub,scale,dot,cross,length,normalize,qmul,qconj,qrotate,qnormalize} 
 import {Recorder} from './recorder.js';
 import {rngStreams} from '../scenarios.js';
 import {airAt} from '../flight.js';
+import {FLEET} from '../fleet-data.js';
 
 const DEG=180/Math.PI;
 const RUNNING=new Set(['ignition','spinup','mainstage']);
@@ -37,11 +38,13 @@ const SPIN=[0,0,OMEGA_EARTH];
    The Merlins arrive chilled (the countdown's engine-chill milestone runs during loading, minutes before T-0), so
    TEA-TEB starts at once and the start sequence (propulsion.js) reaches mainstage before the T-0 health check. */
 export const TERMINAL_COUNT=3;
-/* Payload carried by the mission sim (kg, illustrative). Sized for margin with this model's illustrative engine
-   performance (vacuum Isp about 317 s for the MVac stand-in), not a Falcon 9 capability figure. */
-export const MISSION_PAYLOAD=6000;
-/* Ascent guidance tuning for this vehicle model (illustrative): a gentler pitch kick than the ascent.js default. */
-export const ASCENT_TUNING=Object.freeze({kickAngle:2*Math.PI/180,kickSpeed:60});
+/* Payload carried by the mission sim (kg, illustrative): the fleet's Falcon 9 payload, flown with the
+   simulation-only engine performance in vehicle-f9.js. Not a Falcon 9 capability figure. */
+export const MISSION_PAYLOAD=FLEET.find(v=>v.id==='falcon9').payload;
+/* Ascent guidance tuning for this vehicle model (illustrative): a pitch kick slightly gentler than the ascent.js
+   default, started later. With the simulation engine performance a 2 deg kick left stage 1 steep and stage 2 lofted
+   ~70 km above insertion; 3 deg raised the minimum 10 t residual over seeds 1-12 at 23 m/s from ~0.6 t to ~1.6 t. */
+export const ASCENT_TUNING=Object.freeze({kickAngle:3*Math.PI/180,kickSpeed:60});
 /* Cold-gas attitude hold: RCS torque is a few hundred N m, so the rate demand must stay small enough to brake. */
 export const RCS_GAINS=Object.freeze({wn:.3,zeta:.9,maxRate:.4*Math.PI/180});
 const TRIM_TAU=10,TRIM_LIMIT=.2; /* s, rad: pointing-trim integral (illustrative) */
@@ -95,8 +98,8 @@ export function createMissionSim(options={}){
     guidance:null,phase:'pad',legacyPhase:'flight',
     missionInput:{engines:{},propellant:{booster:0,upper:0},clearance:{},payload:{attitudeError:0,rates:[0,0,0]}},
   };
-  sim.nominal={m1d:vehicle.engines.find(e=>e.kind==='M1D').profile,mvac:vehicle.engines.find(e=>e.kind==='MVac').profile};
-  sim.mvacIsp=nozzleAt(sim.nominal.mvac,1,0).specificImpulse;
+  sim.nominal={m1d:vehicle.engines.find(e=>e.kind==='M1D'),mvac:vehicle.engines.find(e=>e.kind==='MVac')};
+  sim.mvacIsp=enginePerformance(sim.nominal.mvac,1,0).specificImpulse;
   const body=createBody({id:'vehicle',r:PAD_FRAME.origin,mass:1});
   sim.world.add(body);
   addEntity(sim,body,'stack',['booster','interstage','upper','payload','fairing-a','fairing-b']);
@@ -159,7 +162,7 @@ export function startMissionSim(sim,{fill=1,tankTemperature=90.2}={}){
   for(let i=0;i<v.engines.length;i++)if(BOOSTER_ENGINES.includes(v.engines[i].id)){const e=sim.engines[i];e.mode='chill';e.timer=PROPULSION_DEFAULTS.chillTime+(v.engines[i].startTime??0);}ent.body.fixed(ent.body,sim.world.time);
   const o=TERMINAL_COUNT;
   sim.countdown=createCountdown({powerUp:o,propellantLoad:o,upperLoxLoad:o,engineChill:o,strongbackRetract:o,terminal:o,ignition:o,
-    engineIds:[...BOOSTER_ENGINES],joints:v.joints,tanks:v.tanks,nominalChamberPressure:sim.nominal.m1d.chamberPressure,ambientK:sim.temperature});
+    engineIds:[...BOOSTER_ENGINES],joints:v.joints,tanks:v.tanks,nominalChamberPressure:sim.nominal.m1d.profile.chamberPressure,ambientK:sim.temperature});
   return sim;
 }
 
@@ -186,7 +189,7 @@ function sense(sim,ent){
   return s;
 }
 
-function availableThrust(sim,ent,pa){let n=0;const states=ent.engineStates;for(let i=0;i<states.length;i++)if(RUNNING.has(states[i].mode))n+=nozzleAt(ent.engineSpecs[i].profile,1,pa).thrust;return n;}
+function availableThrust(sim,ent,pa){let n=0;const states=ent.engineStates;for(let i=0;i<states.length;i++)if(RUNNING.has(states[i].mode))n+=enginePerformance(ent.engineSpecs[i],1,pa).thrust;return n;}
 
 /* Attitude target for the guided body (stack, then upper stage) from the mission phase and guidance. */
 function guidedTarget(sim,ent,dt){
@@ -196,7 +199,7 @@ function guidedTarget(sim,ent,dt){
   if(!burning){ent.hold??=[...b.q];ent.guidedDirection=null;return {q:ent.hold,throttle:1};}
   ent.hold=null;
   const stage=ent.role==='stack'?1:2,pa=s.air.pressure;
-  const thrust=stage===1?availableThrust(sim,ent,pa):nozzleAt(sim.nominal.mvac,1,pa).thrust;
+  const thrust=stage===1?availableThrust(sim,ent,pa):enginePerformance(sim.nominal.mvac,1,pa).thrust;
   /* Stage 1 steers on a reference velocity integrated from thrust, gravity and axial drag only (no aero normal
      force), projected into the launch plane (the vertical plane through the launch azimuth). Winds and gusts then
      act on the vehicle through aero loads and angle of attack, but do not steer the pitch kick and gravity turn:
