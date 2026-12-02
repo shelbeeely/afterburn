@@ -16,7 +16,8 @@ test('the world has no water or reflection and no sunken basins where the water 
 // the vehicle or debris is low, plus one clearing redraw.
 test('sun shadow redraws only when its camera fit moves or the vehicle is near the ground',()=>{
  const src=fs.readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
- assert.match(src,/const refit=fitSunShadow\(sun,sky\.uniforms\.sunDirection\.value,camera\.position,look,shadowFit\);if\(refit\|\|shadowLive\|\|shadowWasLive\)sun\.shadow\.needsUpdate=true;/);
+ /* the shadow camera is fitted in the floating-origin render frame (renderCamera, look converted from the pad frame) */
+ assert.match(src,/const refit=fitSunShadow\(sun,sky\.uniforms\.sunDirection\.value,renderCamera\.position,localLook\.fromArray\(renderFrame\(flight\)\.padToLocal\(look\.toArray\(padScratch\),padScratch\)\),shadowFit\);if\(refit\|\|shadowLive\|\|shadowWasLive\)sun\.shadow\.needsUpdate=true;/);
  assert.doesNotMatch(src,/if\(running&&flight\.phase!=='loading'\)sun\.shadow\.needsUpdate=true;/);
  assert.doesNotMatch(src,/left:-150,right:150/,'no fixed pad-only frustum');
 });
