@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFalcon9,M1D_PROFILE,MVAC_PROFILE} from '../dist/sim/vehicle-f9.js';
+import {createFalcon9,M1D_PROFILE,MVAC_PROFILE,M1D_PERFORMANCE,MVAC_PERFORMANCE} from '../dist/sim/vehicle-f9.js';
+import {createEngineStates,commandEngines,stepEngines,nozzleAt,enginePerformance} from '../dist/sim/propulsion.js';
 import {massProperties,filledTanks,fillHeight,primitiveInertia,combine} from '../dist/sim/mass.js';
 import {createBody,stepBody,setMassProperties} from '../dist/sim/rigid-body.js';
 import {engineState,ENGINE,VACUUM_ENGINE} from '../dist/engine.js';
@@ -51,18 +52,52 @@ test('falcon 9 part tree has the contracted parts, specs and joints',()=>{
   assert(v.gasBudget.booster>0&&v.gasBudget.upper>0);
 });
 
-test('nine per-engine thrusts match the lumped nine-engine engineState within 1%',()=>{
+/* Exhaust visuals keep the nozzle model: each engine's `nozzle` is engineState() on its count-1 profile, exactly as
+   before the simulation performance table existed, and the nine profiles still add up to the lumped visual cluster. */
+test('per-engine nozzle output is unchanged engineState: the performance table only moves sim thrust and flow',()=>{
   for(const [p,t] of [[101325,10],[101325,1.3],[30000,30],[500,60]]){
     const lumped=engineState(p,t,Infinity,true,ENGINE),m1d=v.engines.filter(e=>e.kind==='M1D');
     const sum=m1d.reduce((s,e)=>s+engineState(p,t,Infinity,true,e.profile).thrust,0),flow=m1d.reduce((s,e)=>s+engineState(p,t,Infinity,true,e.profile).massFlow,0);
-    assert(Math.abs(sum/lumped.thrust-1)<.01,`thrust at ${p} Pa`);assert(Math.abs(flow/lumped.massFlow-1)<.01,'mass flow');
+    assert(Math.abs(sum/lumped.thrust-1)<.01,`nozzle thrust at ${p} Pa`);assert(Math.abs(flow/lumped.massFlow-1)<.01,'nozzle mass flow');
   }
   assert(Math.abs(engineState(0,10,Infinity,true,MVAC_PROFILE).thrust/engineState(0,10,Infinity,true,VACUUM_ENGINE).thrust-1)<1e-9);
   assert.equal(M1D_PROFILE.count,1);
+  /* Same engines stepped with and without the performance table: identical nozzle fields, different sim thrust. */
+  const specs=v.engines,bare=specs.map(({performance,...e})=>e);
+  for(const pa of [101325,30000,0]){
+    const a=createEngineStates(specs),b=createEngineStates(bare);
+    for(const st of [a,b])commandEngines(st,{start:specs.map(e=>e.id),throttle:.8});
+    for(let i=0;i<120*8;i++){stepEngines(a,specs,{dt:1/120,ambientPressure:pa});stepEngines(b,bare,{dt:1/120,ambientPressure:pa});}
+    for(let i=0;i<a.length;i++){
+      assert.equal(a[i].mode,'mainstage');assert.deepEqual(a[i].nozzle,b[i].nozzle,`${a[i].id} nozzle at ${pa} Pa`);
+      assert.deepEqual(a[i].nozzle,nozzleAt(specs[i].profile,a[i].throttle,pa),'nozzle is engineState at the chamber fraction');
+      assert.equal(b[i].thrust,b[i].nozzle.thrust);assert.notEqual(a[i].thrust,a[i].nozzle.thrust,'sim thrust comes from the table');
+    }
+  }
   /* Symmetric cluster at zero gimbal: no net moment about the axis CoM. */
   const full=massProperties(v.parts,filledTanks(v),v),T=1e6;let moment=[0,0,0];
   for(const e of v.engines.filter(e=>e.kind==='M1D'))moment=add(moment,cross(sub(e.position,full.centerOfMass),[0,T,0]));
   assert(length(moment)<1e-3);
+});
+
+test('sim thrust and Isp follow the illustrative performance table at sea level and in vacuum',()=>{
+  const m1d=v.engines.find(e=>e.kind==='M1D'),mvac=v.engines.find(e=>e.kind==='MVac');
+  assert.equal(m1d.performance,M1D_PERFORMANCE);assert.equal(mvac.performance,MVAC_PERFORMANCE);
+  assert(v.engines.filter(e=>e.kind==='M1D').every(e=>e.performance===M1D_PERFORMANCE));
+  const sl=enginePerformance(m1d,1,101325),vac=enginePerformance(m1d,1,0);
+  close(sl.thrust,M1D_PERFORMANCE.seaLevelThrust,1e-6,'M1D SL thrust');close(vac.thrust,M1D_PERFORMANCE.vacuumThrust,1e-6,'M1D vac thrust');
+  close(vac.specificImpulse,M1D_PERFORMANCE.vacuumIsp,1e-9,'M1D vac Isp');close(sl.specificImpulse,M1D_PERFORMANCE.seaLevelIsp,.5,'M1D SL Isp');
+  close(sl.massFlow,vac.massFlow,1e-9,'fixed mass flow');
+  const mv=enginePerformance(mvac,1,0);close(mv.thrust,981e3,1e-6,'MVac vac thrust');close(mv.specificImpulse,348,1e-9,'MVac vac Isp');
+  /* Public approximations, rounded (illustrative): M1D ~845 kN SL / 914-981 kN vac, 282/311 s; MVac ~981 kN, 348 s. */
+  assert(M1D_PERFORMANCE.vacuumThrust>=914e3&&M1D_PERFORMANCE.vacuumThrust<=981e3);
+  /* Linear in ambient pressure and in throttle; the stepped engine reports the same numbers. */
+  close(enginePerformance(m1d,1,50662.5).thrust,(sl.thrust+vac.thrust)/2,1e-6,'half pressure');
+  close(enginePerformance(m1d,.6,0).massFlow,.6*vac.massFlow,1e-9,'throttled flow');
+  const st=createEngineStates([m1d]);commandEngines(st,{start:[m1d.id],throttle:1});
+  for(let i=0;i<120*8;i++)stepEngines(st,[m1d],{dt:1/120,ambientPressure:101325});
+  const k=st[0].throttle,e=enginePerformance(m1d,k,101325);
+  close(st[0].thrust,e.thrust,1e-6,'stepped thrust');close(st[0].massFlow,e.massFlow,1e-9,'stepped flow');close(k,1,1e-3);
 });
 
 test('primitive inertias agree with brute-force discretisation',()=>{

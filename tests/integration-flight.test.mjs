@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createFlight,advanceFlight} from '../dist/flight.js';
 import {FLEET} from '../dist/fleet-data.js';
 import {seededRandom,rngStreams} from '../dist/scenarios.js';
-import {createMissionSim,startMissionSim,stepMissionSim,entity} from '../dist/sim/mission-sim.js';
+import {createMissionSim,startMissionSim,stepMissionSim,entity,MISSION_PAYLOAD} from '../dist/sim/mission-sim.js';
+import {createFalcon9} from '../dist/sim/vehicle-f9.js';
 import {orbitalElements} from '../dist/sim/orbit.js';
 
 /* Integration pass 1: the Falcon 9 trajectory comes from the mission sim behind the flight facade. */
@@ -113,6 +114,25 @@ test('causal: with guidance disabled (attitude held) the same vehicle misses orb
   for(let i=0;i<120*700&&sim.phase!=='complete'&&!entity(sim,'vehicle').landed;i++)stepMissionSim(sim,DT);
   const v=entity(sim,'vehicle'),el=orbitalElements(v.body.r,v.body.v);
   assert(el.perigeeAltitude<0,'no orbit without guidance: perigee '+el.perigeeAltitude);
+});
+
+/* The sim flies the fleet's 10 t on its own illustrative Merlin/MVac performance table (vehicle-f9.js). Causal:
+   the old coupling (sim thrust and flow from the visual nozzle model, MVac ~317 s) misses orbit or ends with under
+   500 kg of upper-stage propellant for seed 4 in 23 m/s surface wind; the performance table reaches orbit. */
+test('causal: 10 t reaches orbit in 23 m/s wind with the sim performance table, not with the nozzle-coupled engines',()=>{
+  assert.equal(MISSION_PAYLOAD,F9.payload);assert.equal(F9.payload,10000);
+  const flyMission=coupled=>{
+    const vehicle=createFalcon9({payloadMass:MISSION_PAYLOAD});
+    if(coupled)vehicle.engines=vehicle.engines.map(({performance,...e})=>e);
+    const sim=createMissionSim({streams:rngStreams(4),weather:{temperature:290,wind:23},vehicle});
+    startMissionSim(sim,{fill:1,tankTemperature:91});
+    for(let i=0;i<120*900&&sim.phase!=='complete'&&!entity(sim,'vehicle').landed;i++)stepMissionSim(sim,DT);
+    const v=entity(sim,'vehicle');
+    return {el:orbitalElements(v.body.r,v.body.v),prop:v.tankStates.filter(t=>t.id.startsWith('upper')).reduce((a,t)=>a+t.mass,0)};
+  };
+  const now=flyMission(false),old=flyMission(true);
+  assert(now.el.perigeeAltitude>180e3&&now.prop>500,`performance table: perigee ${now.el.perigeeAltitude}, residual ${now.prop}`);
+  assert(old.el.perigeeAltitude<180e3||old.prop<500,`nozzle-coupled: perigee ${old.el.perigeeAltitude}, residual ${old.prop}`);
 });
 
 test('same seed gives byte-identical telemetry; each sim step is well under a millisecond',()=>{
