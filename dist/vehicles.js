@@ -44,7 +44,7 @@ attachFalconParts(asset){const m=asset.materials,mats={carbon:m[1],titanium:m[2]
  p.lower.groups.booster.position.y=BOOSTER_PARTS_Y;this.groups[0].add(p.lower.groups.booster,p.lower.groups.interstage);
  p.upper.groups.upper.position.y=-this.offsets[1];this.groups[1].add(p.upper.groups.upper);
  this.showAssetNozzles(false);this.hull={booster:createHullState('booster'),upper:createHullState('upper')};this.falconModel.setHullState(0,this.hull.booster);this.falconModel.setHullState(1,this.hull.upper);}
-showAssetNozzles(on){const m=this.falconModel;if(!m)return;for(const levels of m.levels)for(const g of levels)for(const c of g.children)if(c.userData.material===3)c.visible=on;}
+showAssetNozzles(on){this.falconModel?.setNozzlesHidden(!on);}
 node(id){let n=this.nodes.get(id);if(!n){n=new THREE.Group();n.name='falcon9-body-'+id;this.nodes.set(id,n);this.scene.add(n);}return n;}
 hideView(){for(const n of this.nodes.values())n.visible=false;for(const i of this.impostors.values())i.visible=false;const p=this.falconParts;if(p)for(const k of ['fairing-a','fairing-b','payload'])p.free.groups[k].removeFromParent();this.viewActive=false;}
 disposeView(){if(this.nodes)for(const n of this.nodes.values())n.removeFromParent();this.nodes=new Map();if(this.impostors)for(const i of this.impostors.values()){i.removeFromParent();disposeImpostor(i);}this.impostors=new Map();this.lod=createLodSelector();

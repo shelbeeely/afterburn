@@ -93,7 +93,7 @@ function createFrame(){return {mode:'pad',blend:0,distance:0,staticDistance:0,of
  localToPad(l,out=[0,0,0]){if(this.identity){out[0]=l[0];out[1]=l[1];out[2]=l[2];return out;}const o=this.origin,m=o.matrix,L=this.lift;l=[l[0]-L[0],l[1]-L[1],l[2]-L[2]];const e=[o.ecef[0]+m[0]*l[0]+m[3]*l[1]+m[6]*l[2],o.ecef[1]+m[1]*l[0]+m[4]*l[1]+m[7]*l[2],o.ecef[2]+m[2]*l[0]+m[5]*l[1]+m[8]*l[2]];return ecefToPad(e,out);},
  rotatePadToLocal(v,out=[0,0,0]){return rotateQ(this.quaternion,v,out,1);},
  rotateLocalToPad(v,out=[0,0,0]){return rotateQ(this.quaternion,v,out,-1);},
- padAltitude(p){if(this.identity&&Math.abs(p[0])+Math.abs(p[2])<2e4)return p[1];return ecefToGeodetic(padToEcef(p)).height;}};}
+ padAltitude(p){return ecefToGeodetic(padToEcef(p)).height;}};}
 const IDENTITY_FRAME=createFrame();
 function padToEcef(p){const f=PAD_FRAME,o=f.origin,y=p[1]-PAD_LIFT;return [o[0]+f.east[0]*p[0]+f.up[0]*y-f.north[0]*p[2],o[1]+f.east[1]*p[0]+f.up[1]*y-f.north[1]*p[2],o[2]+f.east[2]*p[0]+f.up[2]*y-f.north[2]*p[2]];}
 function ecefToPad(e,out){const f=PAD_FRAME,o=f.origin,d=[e[0]-o[0],e[1]-o[1],e[2]-o[2]],dot=a=>a[0]*d[0]+a[1]*d[1]+a[2]*d[2];out[0]=dot(f.east);out[1]=dot(f.up)+PAD_LIFT;out[2]=-dot(f.north);return out;}
@@ -109,6 +109,6 @@ export function setRenderFocus(s,id){if(s)s.focus=id??'vehicle';return s;}
 /* Deterministic re-simulation for the analysis seek: makeRng() must return the rng exactly as it stood when the
    original flight was created (same seed, same draws). Loading and flight both advance in fixed `step`s, as the
    app's SimClock does, so the replay reaches mission time t with the same state. A triggered failure is not replayed. */
-export function replayFlight(makeRng,weather,vehicle,t,{step=1/120,progress=null}={}){const f=createFlight(makeRng(),weather,vehicle);let n=0;
+export function replayFlight(makeRng,weather,vehicle,t,{step=1/120,progress=null,hook=null}={}){const f=createFlight(makeRng(),weather,vehicle);let n=0;
  while(f.phase==='loading'&&!f.ended&&n<2e6){advanceFlight(f,step);n++;}
- while(!f.ended&&f.time<t-1e-9){advanceFlight(f,step);if(progress&&++n%600===0)progress(Math.min(1,f.time/Math.max(t,1e-6)));}return f;}
+ while(!f.ended&&f.time<t-1e-9){advanceFlight(f,step);hook?.(f);if(progress&&++n%600===0)progress(Math.min(1,f.time/Math.max(t,1e-6)));}return f;}

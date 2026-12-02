@@ -52,7 +52,7 @@ test('vehicles.js poses stack/upper, booster, both fairing halves and payload fr
   assert.equal(fleet.falconParts.free.groups['fairing-a'].parent,fleet.nodes.get('fairing-a'));
   assert.equal(fleet.falconParts.free.groups['fairing-b'].parent,fleet.nodes.get('fairing-b'));
   assert.equal(fleet.falconParts.free.groups.payload.parent,fleet.nodes.get('vehicle'),'payload rides the upper stage until it separates');
-  assert.equal(fleet.falconModel.fairingAttached,false,'authored fairing replaced by the separated halves');
+  assert.equal(fleet.falconModel.fairingAttached,false,'authored fairing replaced by the separated halves');assert(!fleet.falconModel.levels.flat().some(g=>g.children.some(m=>m.userData.material===3&&m.visible)),'authored nozzles stay hidden behind the hero bells');
   /* the booster keeps advancing while the upper stage is framed */
   const b0=fleet.nodes.get('stage0').position.clone();setRenderFocus(f,'vehicle');flyTo(165,f);fleet.update(f,camera,f.time,0);
   const fr2=renderFrame(f),pb=fr2.localToPad(fleet.nodes.get('stage0').position.toArray());assert(fleet.nodes.get('stage0').visible);
